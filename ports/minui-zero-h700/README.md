@@ -1,6 +1,6 @@
 # Zero Music Player for the RG35XX Plus
 
-This Pak targets MinUI Zero v1.10.1 on the RG35XX Plus. It keeps the upstream playback engine and the H700 display/input runtime, and opens to a Music Player menu with Songs, Albums, and Artists above the existing sections.
+This Pak targets MinUI Zero v1.10.1 on the RG35XX Plus. It keeps the upstream playback engine and the H700 display/input runtime. The Music Player menu shows Now Playing or Resume when available, followed by Songs, Albums, and Artists above the existing sections.
 
 ## Use the player
 
@@ -47,6 +47,6 @@ After confirming the new build launches on the RG35XX Plus and no other Pak depe
 
 ## Verification
 
-On the handheld, open **Tools → Music Player** with tracks in at least one nested folder. Check that Songs, Albums, and Artists lead the menu, that groups open the right songs, and that A opens the full Now Playing screen with normal speaker gain. Check lyrics and the live spectrum, then use B to go back and X to reopen playback. Check the original sections further down the main menu. Press both volume buttons and confirm volume − doesn't exit. Press B to return to Tools. A second launch should reuse the tag cache, as reported in `state/music-player.log`.
+On the handheld, open **Tools → Music Player** with tracks in at least one nested folder. Check that Songs, Albums, and Artists appear above Library, that groups open the right songs, and that A opens the full Now Playing screen with normal speaker gain. Check lyrics and the live spectrum, then use B to go back and X to reopen playback. Return to the main menu during playback and check that Now Playing appears first. Press both volume buttons and confirm volume − doesn't exit. Press B to return to Tools. A second launch should reuse the tag cache, as reported in `state/music-player.log`.
 
 For local index tests, run `make -C test bin/test_zero_track_index` and `test/bin/test_zero_track_index`. A debug desktop build using a 640×480 platform profile also accepts `--minui-zero --test-control` with `SDCARD_PATH` pointing to a fixture card with the stock assets and `USERDATA_PATH` set to a writable test directory.

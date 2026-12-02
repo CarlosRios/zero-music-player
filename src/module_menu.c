@@ -90,6 +90,7 @@ MenuSelection MenuModule_run(DisplayContext* display, bool show_catalog) {
         }
         // A remembered item that is gone leaves the cursor where it was, which
         // reconcile then clamps into the new map.
+        nav.items_per_page = calc_simple_menu_layout(screen, true).items_per_page;
         if (ListNav_reconcile(&nav, rows.count).moved) dirty = 1;
         last_selection = MenuRows_selectionAt(&rows, nav.selected);
 
@@ -105,7 +106,6 @@ MenuSelection MenuModule_run(DisplayContext* display, bool show_catalog) {
         }
 
         // Menu navigation
-        nav.items_per_page = calc_simple_menu_layout(screen, true).items_per_page;
         ListNavChange ch = ListNav_step(&nav, ListNavPad_read());
         if (ch.moved) {
             last_selection = MenuRows_selectionAt(&rows, nav.selected);

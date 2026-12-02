@@ -3,6 +3,30 @@
     "code": "USA",
     "stations": [
         {
+            "name": "Country Legends USA",
+            "url": "https://streaming.live365.com/a94113",
+            "genre": "Country",
+            "slogan": "Classic country"
+        },
+        {
+            "name": "YourClassical MPR",
+            "url": "https://cms.stream.publicradio.org/cms.mp3",
+            "genre": "Classical",
+            "slogan": "Minnesota Public Radio"
+        },
+        {
+            "name": "Faithful Radio",
+            "url": "https://s6.voscast.com:11391/live",
+            "genre": "Christian",
+            "slogan": "Christian music and worship"
+        },
+        {
+            "name": "JOY99",
+            "url": "https://streaming.live365.com/a74691",
+            "genre": "Christian",
+            "slogan": "Contemporary Christian music"
+        },
+        {
             "name": "WNYC - New York Public Radio",
             "url": "https://am820.wnyc.org/wnycfm-mobile.aac",
             "genre": "Public Radio",

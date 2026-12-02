@@ -9,15 +9,13 @@ static MenuRows build(MenuSelection playing_item, bool catalog) {
     rows.playing_item = MenuRows_isPlayItem(playing_item) ? playing_item : MENU_NONE;
     rows.count = 0;
 
-    if (rows.playing_item == MENU_RESUME)
-        rows.selection[rows.count++] = MENU_RESUME;
+    if (rows.playing_item != MENU_NONE)
+        rows.selection[rows.count++] = rows.playing_item;
     if (catalog) {
         rows.selection[rows.count++] = MENU_SONGS;
         rows.selection[rows.count++] = MENU_ALBUMS;
         rows.selection[rows.count++] = MENU_ARTISTS;
     }
-    if (rows.playing_item == MENU_NOW_PLAYING)
-        rows.selection[rows.count++] = MENU_NOW_PLAYING;
     rows.selection[rows.count++] = MENU_LIBRARY;
     rows.selection[rows.count++] = MENU_RADIO;
     rows.selection[rows.count++] = MENU_PODCAST;

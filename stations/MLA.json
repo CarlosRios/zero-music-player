@@ -69,12 +69,6 @@
             "slogan": ""
         },
         {
-            "name": "Hitz FM",
-            "url": "https://stream.rcs.revma.com/488kt4sbv4uvv/hls.m3u8",
-            "genre": "Hits Rock",
-            "slogan": "More the Hitz, One the Time"
-        },
-        {
             "name": "Johor FM",
             "url": "http://playerservices.streamtheworld.com/api/livestream-redirect/JOHOR_FM.mp3",
             "genre": "Regional",

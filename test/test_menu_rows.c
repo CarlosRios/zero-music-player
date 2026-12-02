@@ -180,7 +180,7 @@ TEST(equal_rejects_the_sentinel) {
     CHECK(!MenuRows_equal(&rows, &sentinel));
 }
 
-TEST(catalog_items_lead_both_menu_modes) {
+TEST(catalog_follows_the_optional_playback_row) {
     MenuRows quiet = MenuRows_buildCatalog(MENU_NONE);
     MenuRows playing = MenuRows_buildCatalog(MENU_NOW_PLAYING);
     MenuRows resume = MenuRows_buildCatalog(MENU_RESUME);
@@ -193,11 +193,12 @@ TEST(catalog_items_lead_both_menu_modes) {
     CHECK_EQ_INT(quiet.count, 7);
     CHECK_EQ_INT(playing.count, 8);
     for (int i = 0; i < 3; ++i)
-        CHECK_EQ_INT(MenuRows_selectionAt(&quiet, i), MenuRows_selectionAt(&playing, i));
+        CHECK_EQ_INT(MenuRows_selectionAt(&quiet, i), MenuRows_selectionAt(&playing, i + 1));
     CHECK_EQ_INT(MenuRows_selectionAt(&quiet, 0), MENU_SONGS);
     CHECK_EQ_INT(MenuRows_selectionAt(&quiet, 1), MENU_ALBUMS);
     CHECK_EQ_INT(MenuRows_selectionAt(&quiet, 2), MENU_ARTISTS);
-    CHECK_EQ_INT(MenuRows_getPlayingItemRow(&playing), 3);
+    CHECK_EQ_INT(MenuRows_selectionAt(&playing, 0), MENU_NOW_PLAYING);
+    CHECK_EQ_INT(MenuRows_getPlayingItemRow(&playing), 0);
     CHECK_EQ_INT(MenuRows_rowOf(&quiet, MENU_LIBRARY), 3);
     CHECK_EQ_INT(MenuRows_rowOf(&playing, MENU_LIBRARY), 4);
     CHECK_EQ_INT(MenuRows_rowOf(&playing, MENU_SETTINGS), 7);
@@ -223,6 +224,6 @@ int main(void) {
     RUN(equal_detects_playback_row_disappearing);
     RUN(equal_detects_state_swap_at_same_count);
     RUN(equal_rejects_the_sentinel);
-    RUN(catalog_items_lead_both_menu_modes);
+    RUN(catalog_follows_the_optional_playback_row);
     return test_summary();
 }

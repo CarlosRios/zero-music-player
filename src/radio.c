@@ -74,13 +74,11 @@ typedef enum {
 // Ring buffer for decoded audio
 #define AUDIO_RING_SIZE (SAMPLE_RATE * 2 * 10)  // 10 seconds of stereo audio
 
-// Stable station URL resolves to the current CDN playlist.
-#define HITZ_FM_URL "https://stream.rcs.revma.com/488kt4sbv4uvv/hls.m3u8"
-#define HITZ_FM_OLD_URL "https://n10.rcs.revma.com/488kt4sbv4uvv/10_xn1quxmoht3902/playlist.m3u8"
-
-// Default radio stations
-static RadioStation default_stations[] = {
-    {"Hitz FM", HITZ_FM_URL, "Pop", "More the Hitz, One the Time"},
+static const RadioStation default_stations[] = {
+    {"Country Legends USA", "https://streaming.live365.com/a94113", "Country", "Classic country"},
+    {"YourClassical MPR", "https://cms.stream.publicradio.org/cms.mp3", "Classical", "Minnesota Public Radio"},
+    {"Faithful Radio", "https://s6.voscast.com:11391/live", "Christian", "Christian music and worship"},
+    {"JOY99", "https://streaming.live365.com/a74691", "Christian", "Contemporary Christian music"},
 };
 
 // Curated stations are now in radio_curated.c module
@@ -1545,6 +1543,7 @@ void Radio_loadStations(void) {
     radio.station_count = 0;
 
     char line[1024];
+    bool had_legacy_preset = false;
     while (fgets(line, sizeof(line), f) && radio.station_count < RADIO_MAX_STATIONS) {
         // Remove newline
         char* nl = strchr(line, '\n');
@@ -1557,13 +1556,25 @@ void Radio_loadStations(void) {
         char* slogan = strtok(NULL, "|");
 
         if (name && url) {
-            // A saved copy of the old default uses a retired CDN playlist.
-            const char* station_url = strcmp(url, HITZ_FM_OLD_URL) == 0 ? HITZ_FM_URL : url;
-            Radio_addStation(name, station_url, genre, slogan);
+            // A custom list may include either URL of the old Hitz FM preset.
+            if (strcmp(url, "https://stream.rcs.revma.com/488kt4sbv4uvv/hls.m3u8") == 0 ||
+                strcmp(url, "https://n10.rcs.revma.com/488kt4sbv4uvv/10_xn1quxmoht3902/playlist.m3u8") == 0) {
+                had_legacy_preset = true;
+                continue;
+            }
+            Radio_addStation(name, url, genre, slogan);
         }
     }
 
     fclose(f);
+
+    if (had_legacy_preset) {
+        for (size_t i = 0; i < sizeof(default_stations) / sizeof(default_stations[0]); ++i) {
+            const RadioStation* preset = &default_stations[i];
+            if (!Radio_stationExists(preset->url))
+                Radio_addStation(preset->name, preset->url, preset->genre, preset->slogan);
+        }
+    }
 
     // Mark that user has custom stations if any were loaded
     if (radio.station_count > 0) {
