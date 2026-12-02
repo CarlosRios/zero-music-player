@@ -1,4 +1,8 @@
-# NextUI Music Player
+# Zero Music Player
+
+Zero Music Player is a port of NextUI Music Player for MinUI Zero on the Anbernic RG35XX Plus. See the [MinUI Zero port notes](ports/minui-zero-h700/README.md) for the launcher, audio settings, and required runtime files.
+
+## Upstream Music Player
 A comprehensive music playback application for NextUI featuring local file playback, online radio streaming, podcast and music downloading.
 
 > **Note:**
