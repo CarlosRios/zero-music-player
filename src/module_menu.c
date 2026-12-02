@@ -105,7 +105,7 @@ MenuSelection MenuModule_run(DisplayContext* display, bool show_catalog) {
         }
 
         // Menu navigation
-        nav.items_per_page = calc_list_layout(screen).items_per_page;
+        nav.items_per_page = calc_main_menu_layout(screen).items_per_page;
         ListNavChange ch = ListNav_step(&nav, ListNavPad_read());
         if (ch.moved) {
             last_selection = MenuRows_selectionAt(&rows, nav.selected);
@@ -163,7 +163,7 @@ MenuSelection MenuModule_run(DisplayContext* display, bool show_catalog) {
             // Software scroll needs continuous redraws
             if (menu_needs_scroll_redraw()) dirty = 1;
         }
-        ScreenTitle_frameEnd(&dirty, true);
+        ScreenTitle_frameEnd(&dirty, !show_catalog);
         ModuleCommon_frameEnd(screen);
 
         if (exiting) {

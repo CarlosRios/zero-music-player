@@ -186,6 +186,9 @@ typedef struct {
 
 // Calculate standard list layout based on screen dimensions
 ListLayout calc_list_layout(SDL_Surface* screen);
+ListLayout calc_main_menu_layout(SDL_Surface* screen);
+int menu_inset(void);
+bool menu_uses_stock_zero_layout(void);
 
 // The height of a scroll indicator. A list keeps this room under its last row.
 int scroll_indicator_height(void);
@@ -347,6 +350,7 @@ typedef struct {
     MenuItemLabelCallback get_label;      // Optional: customize item label
     MenuItemBadgeCallback render_badge;   // Optional: render right-side badge
     MenuItemIconCallback get_icon;        // Optional: get icon for item
+    bool main_menu;                      // Share the first row with status in MinUI Zero
     MenuItemCustomTextCallback render_text; // Optional: custom text rendering
 } SimpleMenuConfig;
 

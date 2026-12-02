@@ -54,7 +54,7 @@ void render_radio_list(SDL_Surface* screen, int show_setting,
         }
 
         if (selected && genre_width > 0) {
-            SDL_Rect band = {SCALE1(PADDING), y, layout.max_width, layout.item_h};
+            SDL_Rect band = {menu_inset(), y, layout.max_width, layout.item_h};
             draw_list_item_band(screen, &band);
         }
 
@@ -156,7 +156,7 @@ void render_radio_add(SDL_Surface* screen, int show_setting,
         TTF_SizeUTF8(Fonts_getTiny(), count_str, &count_width, NULL);
 
         if (selected) {
-            SDL_Rect band = {SCALE1(PADDING), y, layout.max_width, layout.item_h};
+            SDL_Rect band = {menu_inset(), y, layout.max_width, layout.item_h};
             draw_list_item_band(screen, &band);
         }
 
@@ -268,7 +268,7 @@ void render_radio_add_stations(SDL_Surface* screen, int show_setting,
         int pill_width = MIN(pill_max_width, prefix_width + text_width);
 
         if (selected && genre_width > 0) {
-            SDL_Rect band = {SCALE1(PADDING), y, layout.max_width, layout.item_h};
+            SDL_Rect band = {menu_inset(), y, layout.max_width, layout.item_h};
             draw_list_item_band(screen, &band);
         }
 

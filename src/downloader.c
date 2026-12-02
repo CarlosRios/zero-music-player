@@ -14,6 +14,7 @@
 #include "api.h"
 #include "debug.h"
 #include "wget_fetch.h"
+#include "wifi.h"
 #include "file_utils.h"
 #include "db.h"
 #include "filedb.h"
@@ -295,6 +296,7 @@ bool Downloader_isAvailable(void) {
 }
 
 bool Downloader_checkNetwork(void) {
+    if (getenv("ZERO_MUSIC_RES_PATH")) return Wifi_isConnected();
     // Quick connectivity check - try primary DNS first, then fallback
     int conn = system("ping -c 1 -W 2 8.8.8.8 >/dev/null 2>&1");
     if (conn != 0) {

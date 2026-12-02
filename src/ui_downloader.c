@@ -167,7 +167,7 @@ void render_downloader_results(SDL_Surface* screen, int show_setting,
         }
 
         if (is_selected && duration_width > 0) {
-            SDL_Rect band = {SCALE1(PADDING), y, layout.max_width, layout.item_h};
+            SDL_Rect band = {menu_inset(), y, layout.max_width, layout.item_h};
             draw_list_item_band(screen, &band);
         }
 

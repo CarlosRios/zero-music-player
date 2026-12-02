@@ -74,9 +74,13 @@ typedef enum {
 // Ring buffer for decoded audio
 #define AUDIO_RING_SIZE (SAMPLE_RATE * 2 * 10)  // 10 seconds of stereo audio
 
+// Stable station URL resolves to the current CDN playlist.
+#define HITZ_FM_URL "https://stream.rcs.revma.com/488kt4sbv4uvv/hls.m3u8"
+#define HITZ_FM_OLD_URL "https://n10.rcs.revma.com/488kt4sbv4uvv/10_xn1quxmoht3902/playlist.m3u8"
+
 // Default radio stations
 static RadioStation default_stations[] = {
-    {"Hitz FM", "https://n10.rcs.revma.com/488kt4sbv4uvv/10_xn1quxmoht3902/playlist.m3u8", "Pop", "More the Hitz, One the Time"},
+    {"Hitz FM", HITZ_FM_URL, "Pop", "More the Hitz, One the Time"},
 };
 
 // Curated stations are now in radio_curated.c module
@@ -1073,12 +1077,15 @@ static void* hls_stream_thread_func(void* arg) {
             }
         }
 
-        // Update state based on buffer level - require 10 seconds of audio before playing
-        // This provides maximum headroom for network latency
+        // Use the direct-stream high-water mark. The old full-buffer
+        // comparison could never become true, and playback drains the ring
+        // while this thread decodes.
+        pthread_mutex_lock(&radio.audio_mutex);
         if (radio.state == RADIO_STATE_BUFFERING &&
-            radio.audio_ring_count > SAMPLE_RATE * 2 * 10) {  // 10 seconds of stereo audio
+            radio.audio_ring_count >= AUDIO_RING_SIZE * 2 / 3) {
             radio.state = RADIO_STATE_PLAYING;
         }
+        pthread_mutex_unlock(&radio.audio_mutex);
 
         // Track the sequence number of the segment we just played (before incrementing)
         radio.hls.last_played_sequence = radio.hls.media_sequence + radio.hls.current_segment;
@@ -1550,7 +1557,9 @@ void Radio_loadStations(void) {
         char* slogan = strtok(NULL, "|");
 
         if (name && url) {
-            Radio_addStation(name, url, genre, slogan);
+            // A saved copy of the old default uses a retired CDN playlist.
+            const char* station_url = strcmp(url, HITZ_FM_OLD_URL) == 0 ? HITZ_FM_URL : url;
+            Radio_addStation(name, station_url, genre, slogan);
         }
     }
 

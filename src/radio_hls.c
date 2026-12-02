@@ -173,8 +173,9 @@ int radio_hls_parse_playlist(HLSContext* ctx, const char* content, const char* b
             if (len > 0) {
                 playlist_buf[len] = '\0';
                 // Update base URL for variant
-                radio_hls_get_base_url(variant_url, ctx->base_url, HLS_MAX_URL_LEN);
-                radio_hls_parse_playlist(ctx, (char*)playlist_buf, ctx->base_url);
+                char variant_base[HLS_MAX_URL_LEN];
+                radio_hls_get_base_url(variant_url, variant_base, sizeof(variant_base));
+                radio_hls_parse_playlist(ctx, (char*)playlist_buf, variant_base);
             }
             free(playlist_buf);
         }

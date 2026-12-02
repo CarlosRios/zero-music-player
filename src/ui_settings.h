@@ -6,6 +6,7 @@ extern "C" {
 #endif
 
 #include <SDL2/SDL.h>
+#include "ui_utils.h"
 
 // Settings menu items - stable IDs, matching display order.
 #define SETTINGS_ITEM_SCREEN_OFF     0
@@ -28,6 +29,8 @@ extern "C" {
 // menu_selected: currently selected menu item
 // menu_scroll: index of the first visible row. The rows do not all fit one page
 //   at scale 3, so this list is windowed like any other.
+ListLayout calc_settings_layout(SDL_Surface* screen);
+
 void render_settings_menu(SDL_Surface* screen, int show_setting,
                           int menu_selected, int menu_scroll);
 

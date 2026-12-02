@@ -1,7 +1,6 @@
 --- a/workspace/all/common/api.c
 +++ b/workspace/all/common/api.c
-@@ -400,7 +400,8 @@
- 	THEME_COLOR5 = mapUint(CFG_getColor(COLOR_LIST_TEXT_SELECTED));
+@@ -401,5 +401,6 @@
  	THEME_COLOR6 = mapUint(CFG_getColor(COLOR_HINT));
  	THEME_COLOR7 = mapUint(CFG_getColor(COLOR_BACKGROUND));
 -	ALT_BUTTON_TEXT_COLOR = uintToColour(CFG_getColor(COLOR_ACCENT2));
@@ -9,9 +8,7 @@
 +		? COLOR_BUTTON_TEXT : uintToColour(CFG_getColor(COLOR_ACCENT2));
  
  	return 0;
- }
-@@ -514,8 +515,24 @@
- 	asset_rects[ASSET_AUDIO] = (SDL_Rect){SCALE4(79, 104, 12, 12)};
+@@ -515,6 +516,22 @@
  	asset_rects[ASSET_CONTROLLER] = (SDL_Rect){SCALE4(92, 104, 12, 12)};
  
 +	const char* zero_res = getenv("ZERO_MUSIC_RES_PATH");
@@ -35,9 +32,7 @@
 +	else sprintf(asset_path, RES_PATH "/assets@%ix.png", FIXED_SCALE);
  	if (!exists(asset_path))
  		LOG_info("missing assets, you're about to segfault dummy!\n");
- 	gfx.assets = IMG_Load(asset_path);
-@@ -564,9 +581,9 @@
- 
+@@ -565,7 +582,7 @@
  	char input_path[MAX_PATH];
  	sprintf(input_path, RES_PATH "/inputs@%ix.png", FIXED_SCALE);
 -	if (!exists(input_path))
@@ -47,31 +42,99 @@
 +	if (!zero_res) gfx.inputs = IMG_Load(input_path);
  
  	PLAT_clearAll();
- 
-@@ -1974,6 +1991,7 @@
- 
+@@ -1962,4 +1979,17 @@
+ void GFX_blitPill(int asset, SDL_Surface *dst, SDL_Rect *dst_rect)
+ {
++	if (getenv("ZERO_MUSIC_RES_PATH")) {
++		// The stock sheet already contains the cap colors.
++		int h = dst_rect->h ? dst_rect->h : asset_rects[asset].h;
++		int half = h / 2;
++		int middle = MAX(dst_rect->w - h, 0);
++		int x = dst_rect->x, y = dst_rect->y;
++		GFX_blitAsset(asset, &(SDL_Rect){0, 0, half, h}, dst, &(SDL_Rect){x, y});
++		if (middle > 0)
++			SDL_FillRect(dst, &(SDL_Rect){x + half, y, middle, h}, asset_rgbs[asset]);
++		GFX_blitAsset(asset, &(SDL_Rect){half, 0, h - half, h}, dst,
++		              &(SDL_Rect){x + half + middle, y});
++		return;
++	}
+ 	GFX_blitPillColor(asset, dst, dst_rect, asset_rgbs[asset], RGB_WHITE);
+ }
+@@ -1975,4 +2005,5 @@
  void GFX_blitInputAssetColor(int input, SDL_Rect* src_rect, SDL_Surface* dst, SDL_Rect* dst_rect, uint32_t asset_color)
  {
 +	if (!gfx.inputs) return;
  	SDL_Rect *rect = &input_rects[input];
  	SDL_Rect adj_rect = {
- 		.x = rect->x,
-@@ -2387,7 +2405,10 @@
- 			ox = dst->w - SCALE1(PADDING) - ow;
- 			oy = SCALE1(PADDING);
+@@ -2357,6 +2388,37 @@
+ }
  
--			GFX_blitPillColor(ASSET_WHITE_PILL, dst, &(SDL_Rect){ox, oy, ow, SCALE1(PILL_SIZE)}, THEME_COLOR2, RGB_WHITE);
-+			if (getenv("ZERO_MUSIC_RES_PATH"))
-+		GFX_blitPill(ASSET_DARK_GRAY_PILL, dst, &(SDL_Rect){ox, oy, ow, SCALE1(PILL_SIZE)});
-+	else
-+		GFX_blitPillColor(ASSET_WHITE_PILL, dst, &(SDL_Rect){ox, oy, ow, SCALE1(PILL_SIZE)}, THEME_COLOR2, RGB_WHITE);
++extern bool Wifi_isConnected(void);
++
++static int blitZeroStatus(SDL_Surface *dst, int show_setting)
++{
++	int y = SCALE1(5);
++	if (show_setting && !GetHDMI()) {
++		int width = SCALE1(PILL_SIZE + SETTINGS_WIDTH + 14);
++		int x = dst->w - y - width;
++		GFX_blitHardwareIndicator(dst, x, y, (IndicatorType)show_setting);
++		return width;
++	}
++
++	bool wifi = SDL_AtomicGet(&pwr.is_online);
++	int wifi_width = wifi ? SCALE1(PILL_SIZE - 3) : 0;
++	int width = SCALE1(PILL_SIZE) + wifi_width;
++	int x = dst->w - y - width;
++	GFX_blitPill(ASSET_DARK_GRAY_PILL, dst, &(SDL_Rect){x, y, width, SCALE1(PILL_SIZE)});
++	if (wifi) {
++		SDL_Rect glyph = asset_rects[ASSET_WIFI];
++		GFX_blitAsset(ASSET_WIFI, NULL, dst, &(SDL_Rect){
++			x + (SCALE1(PILL_SIZE) - glyph.w) / 2,
++			y + (SCALE1(PILL_SIZE) - glyph.h) / 2});
++	}
++	SDL_Rect battery = asset_rects[ASSET_BATTERY];
++	GFX_blitBatteryAtPosition(dst,
++		x + wifi_width + (SCALE1(PILL_SIZE - 1) - battery.w) / 2,
++		y + (SCALE1(PILL_SIZE) - battery.h) / 2);
++	return width;
++}
++
+ int GFX_blitHardwareGroup(SDL_Surface *dst, int show_setting)
+ {
++	if (getenv("ZERO_MUSIC_RES_PATH")) return blitZeroStatus(dst, show_setting);
+ 	int ox;
+ 	int oy;
+@@ -2524,6 +2586,8 @@
+ 	int h = 0; // hints index
+ 	ow = 0;	   // full pill width
+-	ox = align_right ? dst->w - SCALE1(PADDING) : SCALE1(PADDING);
+-	oy = dst->h - SCALE1(PADDING + PILL_SIZE);
++	bool zero = getenv("ZERO_MUSIC_RES_PATH") != NULL;
++	int inset = zero ? SCALE1(5) : SCALE1(PADDING);
++	ox = align_right ? dst->w - inset : inset;
++	oy = dst->h - inset - SCALE1(PILL_SIZE);
  
- 			int battery_x = ox + (SCALE1(PILL_SIZE) - (battery_rect.w + FIXED_SCALE)) / 2;
- 			int battery_y = oy + (SCALE1(PILL_SIZE) - battery_rect.h) / 2;
+ 	for (int i = 0; i < 2; i++)
+@@ -2547,5 +2611,7 @@
+ 	if (align_right)
+ 		ox -= ow;
+-	GFX_blitPillColor(ASSET_WHITE_PILL, dst, &(SDL_Rect){ox, oy, ow, SCALE1(PILL_SIZE)}, THEME_COLOR2, RGB_WHITE);
++	SDL_Rect bounds = {ox, oy, ow, SCALE1(PILL_SIZE)};
++	if (zero) GFX_blitPill(ASSET_DARK_GRAY_PILL, dst, &bounds);
++	else GFX_blitPillColor(ASSET_WHITE_PILL, dst, &bounds, THEME_COLOR2, RGB_WHITE);
+ 
+ 	ox += SCALE1(BUTTON_MARGIN);
+@@ -4070,5 +4136,6 @@
+ 	if (SDL_AtomicGet(&pwr.poll_network_status)) {
+ 		int is_online;
+-		PLAT_getNetworkStatus(&is_online);
++		if (getenv("ZERO_MUSIC_RES_PATH")) is_online = Wifi_isConnected();
++		else PLAT_getNetworkStatus(&is_online);
+ 		SDL_AtomicSet(&pwr.is_online, is_online);
+ 	}
 --- a/workspace/all/common/config.c
 +++ b/workspace/all/common/config.c
-@@ -145,6 +145,20 @@
-     CFG_defaults(&settings);
+@@ -146,4 +146,18 @@
      settings.onFontChange = cb;
      settings.onColorSet = ccb;
 +    if (getenv("ZERO_MUSIC_RES_PATH")) {
@@ -90,9 +153,7 @@
 +    }
      bool fontLoaded = false;
  
-     char settingsPath[MAX_PATH];
-@@ -555,6 +569,15 @@
-     } else {
+@@ -556,4 +570,13 @@
          strncpy(settings.fontFile, filename, sizeof(settings.fontFile) - 1);
          settings.fontFile[sizeof(settings.fontFile) - 1] = '\0';
 +    }
@@ -106,12 +167,9 @@
 +        return;
      }
  
-     // resolve full path: all fonts live in RES_PATH
-@@ -1600,6 +1623,7 @@
- 
+@@ -1601,4 +1624,5 @@
  void CFG_sync(void)
  {
 +    if (getenv("ZERO_MUSIC_RES_PATH")) return;
      // write to file
      char settingsPath[MAX_PATH];
-     const char *shared_userdata = getenv("SHARED_USERDATA_PATH");

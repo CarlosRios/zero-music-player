@@ -183,6 +183,13 @@ TEST(equal_rejects_the_sentinel) {
 TEST(catalog_items_lead_both_menu_modes) {
     MenuRows quiet = MenuRows_buildCatalog(MENU_NONE);
     MenuRows playing = MenuRows_buildCatalog(MENU_NOW_PLAYING);
+    MenuRows resume = MenuRows_buildCatalog(MENU_RESUME);
+    CHECK_EQ_INT(resume.count, 8);
+    CHECK_EQ_INT(MenuRows_selectionAt(&resume, 0), MENU_RESUME);
+    CHECK_EQ_INT(MenuRows_selectionAt(&resume, 1), MENU_SONGS);
+    CHECK_EQ_INT(MenuRows_selectionAt(&resume, 2), MENU_ALBUMS);
+    CHECK_EQ_INT(MenuRows_selectionAt(&resume, 3), MENU_ARTISTS);
+    CHECK_EQ_INT(MenuRows_getPlayingItemRow(&resume), 0);
     CHECK_EQ_INT(quiet.count, 7);
     CHECK_EQ_INT(playing.count, 8);
     for (int i = 0; i < 3; ++i)

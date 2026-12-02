@@ -108,6 +108,7 @@ static void load_curated_stations(void) {
 
     struct dirent* ent;
     while ((ent = readdir(dir)) != NULL) {
+        if (ent->d_name[0] == '.') continue;
         // Skip non-JSON files
         const char* ext = strrchr(ent->d_name, '.');
         if (!ext || strcasecmp(ext, ".json") != 0) continue;

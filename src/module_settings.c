@@ -197,7 +197,7 @@ ModuleExitReason SettingsModule_run(DisplayContext* display) {
         // State-specific handling
         switch (state) {
             case SETTINGS_STATE_MENU: {
-                nav.items_per_page = calc_list_layout(screen).items_per_page;
+                nav.items_per_page = calc_settings_layout(screen).items_per_page;
                 ListNavInput in = ListNavPad_read();
 
                 // Left/Right is overloaded here: on a cyclable row it changes

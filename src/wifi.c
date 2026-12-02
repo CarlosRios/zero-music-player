@@ -1,6 +1,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <string.h>
 
 #include "defines.h"
 #include "api.h"
@@ -43,8 +47,30 @@ static void render_connecting_screen(SDL_Surface* scr, int show_setting) {
     ModuleCommon_frameEnd(scr);
 }
 
-// Check if WiFi is currently connected
+// MinUI Zero owns the Wi-Fi connection. Read the address assigned to its
+// wireless interface instead of NextUI's settings flag and supplicant socket.
+static bool zero_wifi_connected(void) {
+    struct ifaddrs* interfaces;
+    if (getifaddrs(&interfaces) != 0) return false;
+
+    bool connected = false;
+    for (const struct ifaddrs* iface = interfaces; iface; iface = iface->ifa_next) {
+        if (!iface->ifa_addr || iface->ifa_addr->sa_family != AF_INET ||
+            !(iface->ifa_flags & IFF_UP) || strcmp(iface->ifa_name, "wlan0") != 0)
+            continue;
+
+        const struct sockaddr_in* address = (const struct sockaddr_in*)iface->ifa_addr;
+        if (address->sin_addr.s_addr != htonl(INADDR_ANY)) {
+            connected = true;
+            break;
+        }
+    }
+    freeifaddrs(interfaces);
+    return connected;
+}
+
 bool Wifi_isConnected(void) {
+    if (getenv("ZERO_MUSIC_RES_PATH")) return zero_wifi_connected();
     return PLAT_wifiEnabled() && PLAT_wifiConnected();
 }
 
@@ -56,6 +82,11 @@ bool Wifi_ensureConnected(SDL_Surface* scr, int show_setting) {
     // Already connected?
     if (Wifi_isConnected()) {
         return true;
+    }
+
+    if (getenv("ZERO_MUSIC_RES_PATH")) {
+        fprintf(stderr, "MinUI Zero Wi-Fi: wlan0 has no IPv4 address\n");
+        return false;
     }
 
     // Only render if screen is provided (not from background thread)
