@@ -11,7 +11,7 @@ Put audio in `Music/` on the card. The catalog scans that folder and its subfold
 - X reopens the full player for the track in the compact Now Playing strip.
 - Radio, Podcasts, Settings, and the Library with Playlists, Files, and Downloader are below the three catalog entries.
 - B returns from the full player to the list, from songs to their group, and from a catalog view to the Music Player menu.
-- The physical volume buttons control the firmware mixer.
+- The physical volume buttons control the firmware mixer. Hold Menu and press volume + or − to adjust brightness.
 
 The native UI uses the exact BPreplay face, pill sprites, and button hints from the [official H700 image](https://github.com/Zero-Labs-CFW/MinUI-Zero/releases/tag/v1.10.1). It reads `.system/res/BPreplayBold-unhinted.otf` and `.system/res/assets@1.875x.png` for the 1.875× interface. The Pak also reads `.system/res/assets@2x.png` for compatibility and as a fallback. It doesn't use NextUI's theme, fonts, or input sprite sheet.
 
@@ -24,18 +24,19 @@ Build the release binary with the upstream toolchain:
 ./dev build h700 --release
 ```
 
-With the previous MinUI Zero port already on the card, replace these two files in `Tools/h700/Music Player.pak`:
+With the previous MinUI Zero port already on the card, replace these files in `Tools/h700/Music Player.pak`:
 
 | Source | Pak destination |
 | --- | --- |
 | `bin/h700/musicplayer.elf` | `bin/h700/musicplayer.elf` |
 | `ports/minui-zero-h700/launch.sh` | `launch.sh` |
+| `libmsettings.so` built from the shim below | `compat/libmsettings.so` |
 
-Keep the Pak's private libraries, including the MinUI Zero `compat/libmsettings.so`. The launcher writes to `state/music-player.log`. The index, settings database, artwork and lyrics caches, and log stay in the Pak. The first launch copies the previous settings and playlists database there if one exists, without changing the original. Don't overwrite or reflash the card to install this update.
+Keep the Pak's other private libraries. The launcher writes to `state/music-player.log`. The index, settings database, artwork and lyrics caches, and log stay in the Pak. The first launch copies the previous settings and playlists database there if one exists, without changing the original. Don't overwrite or reflash the card to install this update.
 
 For a fresh Pak, the starting layout is the [upstream H700 Pak](https://github.com/nborodikhin/nextui-music-player/releases/tag/v1.19.0). The private `compat/` directory contains `libSDL2-2.0.so.0`, `libSDL2_ttf-2.0.so.0`, `libsamplerate.so.0`, `libzip.so.5`, `libtinyalsa.so.1`, `libbz2.so.1.0`, `liblzma.so.5`, `libzstd.so.1`, and `libcrypto.so.1.1` from the [NextUI v6.15.0 H700 distribution](https://github.com/LoveRetro/NextUI/releases/tag/v6.15.0). It also contains `libsqlite3.so.0` from the [Debian arm64 SQLite package](https://deb.debian.org/debian/pool/main/s/sqlite3/libsqlite3-0_3.34.1-3_arm64.deb).
 
-Build the MinUI Zero mixer/input shim and place it at `compat/libmsettings.so` when preparing a fresh Pak. The shim uses Zero's normal codec gain and prevents the built-in `muOS-Keys` pad from being read twice as both SDL joystick and evdev, which would let volume − act as B.
+Build the MinUI Zero mixer/input shim and place it at `compat/libmsettings.so`. The shim routes volume and brightness to the firmware and uses Zero's normal codec gain. It prevents the built-in `muOS-Keys` pad from being read twice as both SDL joystick and evdev, which would let volume − act as B.
 
 ```sh
 zig cc -target aarch64-linux-gnu.2.28 -shared -fPIC -O2 \

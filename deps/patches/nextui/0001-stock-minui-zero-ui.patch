@@ -1,5 +1,5 @@
 diff --git a/workspace/all/common/api.c b/workspace/all/common/api.c
-index e107225..8b499a2 100644
+index e107225..f301ded 100644
 --- a/workspace/all/common/api.c
 +++ b/workspace/all/common/api.c
 @@ -86,6 +86,7 @@ static struct GFX_Context
@@ -315,7 +315,7 @@ index e107225..8b499a2 100644
 +		bool volume = show_setting == INDICATOR_VOLUME;
 +		bool color_temp = show_setting == INDICATOR_COLORTEMP;
 +		int value = volume ? GetVolume() : (color_temp ? GetColortemp() : GetBrightness());
-+		int min = volume ? VOLUME_MIN : (color_temp ? COLORTEMP_MIN : BRIGHTNESS_MIN);
++		int min = volume ? VOLUME_MIN : (color_temp ? COLORTEMP_MIN : -4);
 +		int max = volume ? VOLUME_MAX : (color_temp ? COLORTEMP_MAX : BRIGHTNESS_MAX);
 +		int asset = volume ? (value > 0 ? ASSET_VOLUME : ASSET_VOLUME_MUTE) : ASSET_BRIGHTNESS;
 +		GFX_blitPill(ASSET_DARK_GRAY_PILL, dst, &(SDL_Rect){x, y, width, height});
@@ -351,7 +351,7 @@ index e107225..8b499a2 100644
 +	if (charging) GFX_blitMenuAsset(ASSET_BATTERY_BOLT, dst, x, y);
 +	else {
 +		SDL_Rect fill = menuAssetRect(ASSET_BATTERY_FILL);
-+		int fill_width = fill.w * MIN(charge, 100) / 100;
++		int fill_width = fill.w * charge / 100;
 +		if (fill_width > 0) {
 +			SDL_Rect clip = {fill.w - fill_width, 0, fill_width, fill.h};
 +			blitMenuAsset(charge <= 20 ? ASSET_BATTERY_FILL_LOW : ASSET_BATTERY_FILL,
@@ -367,7 +367,18 @@ index e107225..8b499a2 100644
  	int ox;
  	int oy;
  	int ow = 0;
-@@ -2523,8 +2687,10 @@ int GFX_blitButtonGroup(char **pairs, int primary, SDL_Surface *dst, int align_r
+@@ -2497,6 +2661,10 @@ int GFX_blitHardwareGroup(SDL_Surface *dst, int show_setting)
+ }
+ void GFX_blitHardwareHints(SDL_Surface *dst, int show_setting)
+ {
++	if (getenv("ZERO_MUSIC_RES_PATH")) {
++		GFX_blitButtonGroup((char *[]){"MENU", "BRIGHTNESS", NULL}, 0, dst, 0);
++		return;
++	}
+ 
+ 	if (show_setting == 1)
+ 		GFX_blitButtonGroup((char *[]){BRIGHTNESS_BUTTON_LABEL, "BRIGHTNESS", NULL}, 0, dst, 0);
+@@ -2523,8 +2691,10 @@ int GFX_blitButtonGroup(char **pairs, int primary, SDL_Surface *dst, int align_r
  	int w = 0; // individual button dimension
  	int h = 0; // hints index
  	ow = 0;	   // full pill width
@@ -380,7 +391,7 @@ index e107225..8b499a2 100644
  
  	for (int i = 0; i < 2; i++)
  	{
-@@ -2540,20 +2706,22 @@ int GFX_blitButtonGroup(char **pairs, int primary, SDL_Surface *dst, int align_r
+@@ -2540,20 +2710,22 @@ int GFX_blitButtonGroup(char **pairs, int primary, SDL_Surface *dst, int align_r
  		hints[h].button = button;
  		hints[h].ow = w;
  		h += 1;
@@ -409,7 +420,7 @@ index e107225..8b499a2 100644
  	}
  	return ow;
  }
-@@ -4061,6 +4229,16 @@ static void PWR_updateBatteryStatus(void)
+@@ -4061,6 +4233,16 @@ static void PWR_updateBatteryStatus(void)
  	SDL_AtomicSet(&pwr.charge, charge);
  	SDL_AtomicSet(&pwr.is_usb_connected, PLAT_isUSBConnected());
  
@@ -426,7 +437,7 @@ index e107225..8b499a2 100644
  	// this is technically redundant, but PWR_update() might not always be called to conserve battery and cycles
  	LEDS_applyRules();
  }
-@@ -4069,7 +4247,17 @@ static void PWR_updateNetworkStatus(void)
+@@ -4069,7 +4251,17 @@ static void PWR_updateNetworkStatus(void)
  {
  	if (SDL_AtomicGet(&pwr.poll_network_status)) {
  		int is_online;
@@ -445,7 +456,7 @@ index e107225..8b499a2 100644
  		SDL_AtomicSet(&pwr.is_online, is_online);
  	}
  }
-@@ -4165,6 +4353,18 @@ void PWR_update(int *_dirty, int *_show_setting, PWR_callback_t before_sleep, PW
+@@ -4165,6 +4357,18 @@ void PWR_update(int *_dirty, int *_show_setting, PWR_callback_t before_sleep, PW
  			was_charging = is_charging;
  			dirty = 1;
  		}
@@ -527,3 +538,76 @@ index aea4cb4..cfcedbe 100644
      // write to file
      char settingsPath[MAX_PATH];
      const char *shared_userdata = getenv("SHARED_USERDATA_PATH");
+diff --git a/workspace/all/common/generic_video.c b/workspace/all/common/generic_video.c
+index cb332e8..82c8428 100644
+--- a/workspace/all/common/generic_video.c
++++ b/workspace/all/common/generic_video.c
+@@ -19,6 +19,7 @@
+ #include "api.h"
+ #include "utils.h"
+ #include <stdlib.h>
++#include <dlfcn.h>
+ #include <pthread.h>
+ #include <stdint.h>
+ #include <math.h>
+@@ -1345,6 +1346,28 @@ void PLAT_scrollTextTexture(
+ }
+ 
+ 
++static void apply_zero_night_brightness(void) {
++	static int looked_up = 0;
++	static int (*get_alpha)(void);
++	if (!looked_up) {
++		if (getenv("ZERO_MUSIC_RES_PATH"))
++			get_alpha = dlsym(RTLD_DEFAULT, "GetNightAlpha");
++		looked_up = 1;
++	}
++	int alpha = get_alpha ? get_alpha() : 255;
++	if (alpha >= 255) return;
++
++	Uint8 r, g, b, a;
++	SDL_BlendMode blend;
++	SDL_GetRenderDrawColor(vid.renderer, &r, &g, &b, &a);
++	SDL_GetRenderDrawBlendMode(vid.renderer, &blend);
++	SDL_SetRenderDrawBlendMode(vid.renderer, SDL_BLENDMODE_BLEND);
++	SDL_SetRenderDrawColor(vid.renderer, 0, 0, 0, 255 - alpha);
++	SDL_RenderFillRect(vid.renderer, NULL);
++	SDL_SetRenderDrawColor(vid.renderer, r, g, b, a);
++	SDL_SetRenderDrawBlendMode(vid.renderer, blend);
++}
++
+ // super fast without update_texture to draw screen
+ void PLAT_GPU_Flip() {
+ 	SDL_RenderClear(vid.renderer);
+@@ -1354,6 +1377,7 @@ void PLAT_GPU_Flip() {
+ 	SDL_RenderCopy(vid.renderer, vid.target_layer3, NULL, NULL);
+ 	SDL_RenderCopy(vid.renderer, vid.target_layer4, NULL, NULL);
+ 	SDL_RenderCopy(vid.renderer, vid.target_layer5, NULL, NULL);
++	apply_zero_night_brightness();
+ 	SDL_RenderPresent(vid.renderer);
+ }
+ 
+@@ -1395,6 +1419,7 @@ int PLAT_captureScreenshot(SDL_Surface* out) {
+ 	if (SDL_RenderCopy(vid.renderer, vid.target_layer3, NULL, NULL) != 0) goto restore;
+ 	if (SDL_RenderCopy(vid.renderer, vid.target_layer4, NULL, NULL) != 0) goto restore;
+ 	if (SDL_RenderCopy(vid.renderer, vid.target_layer5, NULL, NULL) != 0) goto restore;
++	apply_zero_night_brightness();
+ 	if (SDL_MUSTLOCK(out) && SDL_LockSurface(out) != 0) goto restore;
+ 	result = SDL_RenderReadPixels(vid.renderer, NULL, out->format->format,
+ 	                              out->pixels, out->pitch);
+@@ -1714,6 +1739,7 @@ void PLAT_flip(SDL_Surface* IGNORED, int ignored) {
+ 		SDL_RenderCopy(vid.renderer, vid.target_layer3, NULL, NULL);
+ 		SDL_RenderCopy(vid.renderer, vid.target_layer4, NULL, NULL);
+ 		SDL_RenderCopy(vid.renderer, vid.target_layer5, NULL, NULL);
++        apply_zero_night_brightness();
+         SDL_RenderPresent(vid.renderer);
+         return;
+     }
+@@ -1730,6 +1756,7 @@ void PLAT_flip(SDL_Surface* IGNORED, int ignored) {
+         SDL_RenderCopy(vid.renderer, vid.target_layer3, NULL, NULL);
+         SDL_RenderCopy(vid.renderer, vid.target_layer4, NULL, NULL);
+         SDL_RenderCopy(vid.renderer, vid.target_layer5, NULL, NULL);
++        apply_zero_night_brightness();
+         SDL_RenderPresent(vid.renderer);
+         return;
+     }

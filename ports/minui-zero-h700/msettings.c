@@ -21,9 +21,11 @@ static struct {
     int (*get_brightness)(void);
     void (*set_brightness)(int);
     void (*set_raw_brightness)(int);
+    int (*get_night_alpha)(void);
 } zero;
 
 static pthread_mutex_t audio_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t brightness_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t input_thread;
 static int thread_started;
 static int speaker_ready;
@@ -48,6 +50,7 @@ static int resolve_settings(void) {
     zero.get_brightness = dlsym(lib, "GetBrightness");
     zero.set_brightness = dlsym(lib, "SetBrightness");
     zero.set_raw_brightness = dlsym(lib, "SetRawBrightness");
+    zero.get_night_alpha = dlsym(lib, "GetNightAlpha");
     if (!zero.init || !zero.quit || !zero.get_volume || !zero.set_volume ||
         !zero.set_raw_volume || !zero.get_brightness || !zero.set_brightness ||
         !zero.set_raw_brightness || zero.init == InitSettings) {
@@ -59,14 +62,30 @@ static int resolve_settings(void) {
     return 1;
 }
 
-static int supports_volume(int fd) {
-    unsigned char keys[(KEY_MAX + 8) / 8] = {0};
-    if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) < 0) return 0;
-    return (keys[KEY_VOLUMEUP / 8] & (1U << (KEY_VOLUMEUP % 8))) ||
-           (keys[KEY_VOLUMEDOWN / 8] & (1U << (KEY_VOLUMEDOWN % 8)));
+// On the RG35XX Plus, BTN_TL2 is the physical Menu button. KEY_GOTO is
+// a synthetic pulse at release and must not act as the modifier.
+static int has_key(const unsigned char *keys, unsigned int code) {
+    return keys[code / 8] & (1U << (code % 8));
 }
 
-static void *watch_volume(void *unused) {
+static int supports_controls(int fd) {
+    unsigned char keys[(KEY_MAX + 8) / 8] = {0};
+    if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) < 0) return 0;
+    return has_key(keys, KEY_VOLUMEUP) || has_key(keys, KEY_VOLUMEDOWN) ||
+           has_key(keys, BTN_TL2);
+}
+
+static int menu_is_held(const struct pollfd *inputs, size_t count) {
+    unsigned char keys[(KEY_MAX + 8) / 8];
+    for (size_t i = 0; i < count; ++i) {
+        memset(keys, 0, sizeof(keys));
+        if (ioctl(inputs[i].fd, EVIOCGKEY(sizeof(keys)), keys) >= 0 && has_key(keys, BTN_TL2))
+            return 1;
+    }
+    return 0;
+}
+
+static void *watch_controls(void *unused) {
     (void)unused;
     struct pollfd inputs[32];
     size_t count = 0;
@@ -75,10 +94,10 @@ static void *watch_volume(void *unused) {
         snprintf(path, sizeof(path), "/dev/input/event%u", i);
         int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0) continue;
-        if (supports_volume(fd)) inputs[count++] = (struct pollfd){fd, POLLIN, 0};
+        if (supports_controls(fd)) inputs[count++] = (struct pollfd){fd, POLLIN, 0};
         else close(fd);
     }
-    fprintf(stderr, "MinUI Zero volume controls: %zu input device(s)\n", count);
+    fprintf(stderr, "MinUI Zero volume and brightness controls: %zu input device(s)\n", count);
     // The Plus may report the same press on both input nodes.
     uint64_t last_time[2] = {0, 0};
     size_t last_source[2] = {0, 0};
@@ -96,10 +115,16 @@ static void *watch_volume(void *unused) {
                 if (last_time[key] && last_source[key] != i && delta < 30000U) continue;
                 last_time[key] = when;
                 last_source[key] = i;
-                pthread_mutex_lock(&audio_lock);
                 int direction = key == 0 ? 1 : -1;
-                zero.set_volume(zero.get_volume() + direction);
-                pthread_mutex_unlock(&audio_lock);
+                if (menu_is_held(inputs, count)) {
+                    pthread_mutex_lock(&brightness_lock);
+                    zero.set_brightness(zero.get_brightness() + direction);
+                    pthread_mutex_unlock(&brightness_lock);
+                } else {
+                    pthread_mutex_lock(&audio_lock);
+                    zero.set_volume(zero.get_volume() + direction);
+                    pthread_mutex_unlock(&audio_lock);
+                }
             }
         }
     }
@@ -112,8 +137,8 @@ void InitSettings(void) {
     zero.init();
     atomic_store(&initialized, 1);
     fprintf(stderr, "MinUI Zero mixer initial volume: %d/20\n", zero.get_volume());
-    thread_started = pthread_create(&input_thread, NULL, watch_volume, NULL) == 0;
-    if (!thread_started) fprintf(stderr, "Could not start MinUI Zero volume controls\n");
+    thread_started = pthread_create(&input_thread, NULL, watch_controls, NULL) == 0;
+    if (!thread_started) fprintf(stderr, "Could not start MinUI Zero volume and brightness controls\n");
 }
 
 int InitializedSettings(void) { return atomic_load(&initialized); }
@@ -162,9 +187,31 @@ void SetRawVolume(int value) {
     pthread_mutex_unlock(&audio_lock);
 }
 
-int GetBrightness(void) { return zero.get_brightness ? zero.get_brightness() : 5; }
-void SetBrightness(int value) { if (zero.set_brightness) zero.set_brightness(value); }
-void SetRawBrightness(int value) { if (zero.set_raw_brightness) zero.set_raw_brightness(value); }
+int GetBrightness(void) {
+    pthread_mutex_lock(&brightness_lock);
+    int value = zero.get_brightness ? zero.get_brightness() : 5;
+    pthread_mutex_unlock(&brightness_lock);
+    return value;
+}
+
+void SetBrightness(int value) {
+    pthread_mutex_lock(&brightness_lock);
+    if (zero.set_brightness) zero.set_brightness(value);
+    pthread_mutex_unlock(&brightness_lock);
+}
+
+void SetRawBrightness(int value) {
+    pthread_mutex_lock(&brightness_lock);
+    if (zero.set_raw_brightness) zero.set_raw_brightness(value);
+    pthread_mutex_unlock(&brightness_lock);
+}
+
+int GetNightAlpha(void) {
+    pthread_mutex_lock(&brightness_lock);
+    int alpha = zero.get_night_alpha ? zero.get_night_alpha() : 255;
+    pthread_mutex_unlock(&brightness_lock);
+    return alpha;
+}
 int GetAudioSink(void) { return 0; }
 int GetColortemp(void) { return 20; }
 int GetHDMI(void) { return 0; }
