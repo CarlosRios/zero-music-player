@@ -7,5 +7,6 @@
 
 bool Zero_configure();
 ModuleExitReason Zero_runCatalog(DisplayContext* display, Zero::View view);
+void Zero_shutdownCatalog();
 
 #endif

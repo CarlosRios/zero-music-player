@@ -76,6 +76,16 @@ const char* get_music_path(void) {
     return root && *root ? root : MUSIC_PATH;
 }
 
+static unsigned music_library_revision;
+
+unsigned get_music_library_revision(void) {
+    return __atomic_load_n(&music_library_revision, __ATOMIC_ACQUIRE);
+}
+
+void mark_music_library_changed(void) {
+    __atomic_add_fetch(&music_library_revision, 1, __ATOMIC_RELEASE);
+}
+
 static const char* userdata_root(void) {
     const char* root = getenv("ZERO_MUSIC_STATE_PATH");
     return root && *root ? root : USERDATA_DIR;

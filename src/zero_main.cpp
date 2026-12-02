@@ -46,6 +46,66 @@ constexpr SDL_Color White{255, 255, 255, 255}, Black{0, 0, 0, 255};
 constexpr SDL_Color Gray{153, 153, 153, 255}, Dark{38, 38, 38, 255};
 constexpr SDL_Color DarkText{102, 102, 102, 255};
 
+struct CatalogData {
+    Zero::TrackIndex library;
+    std::vector<Zero::Group> albums, artists;
+    std::vector<size_t> allSongs;
+};
+
+class SessionCatalog {
+    CatalogData data;
+    std::atomic_bool cancelled{false}, done{false};
+    std::atomic_size_t found{0};
+    unsigned revision = 0;
+    std::thread scanner;
+
+    void start() {
+        if (scanner.joinable()) scanner.join();
+        done = false;
+        found = 0;
+        revision = get_music_library_revision();
+        const std::string cache = std::string(getenv("ZERO_MUSIC_STATE_PATH")) + "/track-index-v1.sqlite";
+        scanner = std::thread([this, cache] {
+            data = {};
+            data.library = Zero::indexTracks(get_music_path(), cache, cancelled, found);
+            if (cancelled.load(std::memory_order_relaxed)) return;
+            const auto& tracks = data.library.tracks;
+            data.albums = Zero::groupTracks(tracks, Zero::View::Albums);
+            data.artists = Zero::groupTracks(tracks, Zero::View::Artists);
+            data.allSongs.resize(tracks.size());
+            std::iota(data.allSongs.begin(), data.allSongs.end(), size_t{0});
+            done.store(true, std::memory_order_release);
+        });
+    }
+
+public:
+    ~SessionCatalog() { shutdown(); }
+
+    void open() {
+        if (!scanner.joinable() || (done.load(std::memory_order_acquire) &&
+            (revision != get_music_library_revision() || data.library.incomplete))) start();
+    }
+
+    const CatalogData* ready() {
+        if (!done.load(std::memory_order_acquire)) return nullptr;
+        // A download can finish while the first view is waiting for its catalog.
+        if (revision != get_music_library_revision()) {
+            start();
+            return nullptr;
+        }
+        return &data;
+    }
+
+    size_t count() const { return found.load(std::memory_order_relaxed); }
+
+    void shutdown() {
+        cancelled = true;
+        if (scanner.joinable()) scanner.join();
+    }
+};
+
+SessionCatalog sessionCatalog;
+
 static int coverSize() {
     return GFX_menuScale(21);
 }
@@ -420,6 +480,10 @@ bool Zero_configure() {
            setenv("ZERO_MUSIC_ROOT", music.c_str(), 1) == 0;
 }
 
+void Zero_shutdownCatalog() {
+    sessionCatalog.shutdown();
+}
+
 ModuleExitReason Zero_runCatalog(DisplayContext* display, Zero::View view) {
     SDL_Surface* screen = DisplayHelper_getSurface(display);
     StockUI ui(screen);
@@ -429,18 +493,9 @@ ModuleExitReason Zero_runCatalog(DisplayContext* display, Zero::View view) {
     }
 
     static std::string lastSong;
-    Zero::TrackIndex library, pending;
-    std::vector<Zero::Group> groups, pendingGroups;
-    std::vector<size_t> allSongs;
-    std::atomic_bool cancelled{false}, done{false};
-    std::atomic_size_t found{0};
-    const std::string cache = std::string(getenv("ZERO_MUSIC_STATE_PATH")) + "/track-index-v1.sqlite";
-    std::thread scanner([&] {
-        pending = Zero::indexTracks(get_music_path(), cache, cancelled, found);
-        if (!cancelled.load(std::memory_order_relaxed))
-            pendingGroups = Zero::groupTracks(pending.tracks, view);
-        done.store(true, std::memory_order_release);
-    });
+    const CatalogData empty;
+    const CatalogData* catalog = &empty;
+    sessionCatalog.open();
     VisibleCovers covers;
     bool indexing = true, dirty = true, failed = false;
     size_t group = NoTrack, playing = NoTrack;
@@ -461,9 +516,10 @@ ModuleExitReason Zero_runCatalog(DisplayContext* display, Zero::View view) {
         dirty = true;
     };
     auto find = [&](const std::string& path) {
-        auto entry = std::find_if(library.tracks.begin(), library.tracks.end(),
+        const auto& tracks = catalog->library.tracks;
+        auto entry = std::find_if(tracks.begin(), tracks.end(),
                                   [&](const auto& item) { return item.path == path; });
-        return entry == library.tracks.end() ? NoTrack : static_cast<size_t>(entry - library.tracks.begin());
+        return entry == tracks.end() ? NoTrack : static_cast<size_t>(entry - tracks.begin());
     };
 
     TestControl_setDirectSurface(screen);
@@ -472,11 +528,9 @@ ModuleExitReason Zero_runCatalog(DisplayContext* display, Zero::View view) {
     while (!ModuleCommon_isQuitRequested()) {
         ModuleCommon_frameBegin();
         Background_tick();
-        if (indexing && done.load(std::memory_order_acquire)) {
-            library = std::move(pending);
-            groups = std::move(pendingGroups);
-            allSongs.resize(library.tracks.size());
-            std::iota(allSongs.begin(), allSongs.end(), size_t{0});
+        const CatalogData* ready = indexing ? sessionCatalog.ready() : nullptr;
+        if (ready) {
+            catalog = ready;
             indexing = false;
             if (view == Zero::View::Songs) {
                 if (size_t remembered = find(lastSong); remembered != NoTrack) reveal(songsCursor, remembered);
@@ -491,6 +545,9 @@ ModuleExitReason Zero_runCatalog(DisplayContext* display, Zero::View view) {
 
         bool showGroups = view != Zero::View::Songs && group == NoTrack;
         bool albums = view == Zero::View::Albums;
+        const auto& library = catalog->library;
+        const auto& groups = albums ? catalog->albums : catalog->artists;
+        const auto& allSongs = catalog->allSongs;
         std::span<const size_t> songs = group == NoTrack ? allSongs : groups[group].tracks;
         Cursor& cursor = showGroups ? groupsCursor : songsCursor;
         size_t total = showGroups ? groups.size() : songs.size();
@@ -574,7 +631,7 @@ ModuleExitReason Zero_runCatalog(DisplayContext* display, Zero::View view) {
         bool showVolume = SDL_TICKS_PASSED(volumeUntil, now) && now != volumeUntil;
         int position = playing != NoTrack ? Player_getPosition() : 0;
         PlayerState state = Player_getState();
-        size_t currentFound = found.load(std::memory_order_relaxed);
+        size_t currentFound = indexing ? sessionCatalog.count() : 0;
         bool newArt = covers.takeUpdate();
         int powerDirty = dirty;
         ModuleCommon_PWR_update(&powerDirty, &showSetting);
@@ -596,7 +653,5 @@ ModuleExitReason Zero_runCatalog(DisplayContext* display, Zero::View view) {
     }
     TestControl_setDirectSurface(nullptr);
     TestControl_setDirectScanPending(false);
-    cancelled = true;
-    scanner.join();
     return result;
 }

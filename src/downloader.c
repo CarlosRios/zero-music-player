@@ -897,6 +897,7 @@ static void* download_thread_func(void* arg) {
                     // Move temp to final
                     if (rename(temp_file, output_file) == 0) {
                         success = true;
+                        mark_music_library_changed();
                         Downloader_refreshIndex();
                     }
                 } else {

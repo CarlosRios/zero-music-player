@@ -683,6 +683,7 @@ ModuleExitReason PlayerModule_run(DisplayContext* display, bool now_playing_entr
         if (show_delete_confirm && !ModuleCommon_stopSignalled()) {
             if (PAD_justPressed(BTN_A)) {
                 if (unlink(delete_target_path) == 0) {
+                    mark_music_library_changed();
                     load_directory(browser.dir_id);
                     if (browser.selected >= browser.entry_count) {
                         browser.selected = browser.entry_count > 0 ? browser.entry_count - 1 : 0;

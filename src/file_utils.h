@@ -45,6 +45,10 @@ int userdata_snpath(const char* rel, char* out, size_t out_size);
  */
 const char* get_music_path(void);
 
+// In-process revision for changes made to the music library by the app.
+unsigned get_music_library_revision(void);
+void mark_music_library_changed(void);
+
 /**
  * Write the absolute path of a path relative to the Music root to out. Pass NULL or ""
  * in rel for the Music root itself.

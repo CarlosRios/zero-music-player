@@ -302,6 +302,7 @@ int main(int argc, char* argv[]) {
     }
 
 cleanup:
+    Zero_shutdownCatalog();
     Background_stopAll();
     Downloader_cleanup();
     FileDb_quit();
