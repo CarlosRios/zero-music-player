@@ -105,7 +105,7 @@ MenuSelection MenuModule_run(DisplayContext* display, bool show_catalog) {
         }
 
         // Menu navigation
-        nav.items_per_page = calc_main_menu_layout(screen).items_per_page;
+        nav.items_per_page = calc_simple_menu_layout(screen, true).items_per_page;
         ListNavChange ch = ListNav_step(&nav, ListNavPad_read());
         if (ch.moved) {
             last_selection = MenuRows_selectionAt(&rows, nav.selected);

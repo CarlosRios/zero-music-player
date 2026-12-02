@@ -1,6 +1,56 @@
+diff --git a/workspace/all/common/api.c b/workspace/all/common/api.c
+index e107225..8b499a2 100644
 --- a/workspace/all/common/api.c
 +++ b/workspace/all/common/api.c
-@@ -401,5 +401,6 @@
+@@ -86,6 +86,7 @@ static struct GFX_Context
+ {
+ 	SDL_Surface *screen;
+ 	SDL_Surface *assets;
++	SDL_Surface *zero_assets;
+ 	SDL_Surface *inputs;
+ 
+ 	int mode;
+@@ -187,6 +188,7 @@ static struct PWR_Context
+ 
+ 	pthread_t battery_pt;
+ 	SDL_atomic_t is_charging;
++	SDL_atomic_t zero_external_power;
+ 	SDL_atomic_t is_usb_connected;
+ 	SDL_atomic_t charge;
+ 
+@@ -362,6 +364,13 @@ FALLBACK_IMPLEMENTATION void PLAT_getGPUUsage()
+ 	perf.gpu_usage = 0.0;
+ }
+ 
++// The RG35XX Plus stock launcher uses its 15/8 atlas and rounds to the
++// nearest pixel. Keep the NextUI drawing scale for the custom player.
++int GFX_menuScale(int units)
++{
++	return gfx.zero_assets ? (units * 15 + 4) / 8 : SCALE1(units);
++}
++
+ int GFX_loadSystemFont(const char *fontPath)
+ {
+ 	// Load/Reload fonts
+@@ -374,11 +383,11 @@ int GFX_loadSystemFont(const char *fontPath)
+ 	TTF_CloseFont(font.tiny);
+ 	TTF_CloseFont(font.micro);
+ 
+-	font.large = TTF_OpenFont(fontPath, SCALE1(FONT_LARGE));
+-	font.medium = TTF_OpenFont(fontPath, SCALE1(FONT_MEDIUM));
+-	font.small = TTF_OpenFont(fontPath, SCALE1(FONT_SMALL));
+-	font.tiny = TTF_OpenFont(fontPath, SCALE1(FONT_TINY));
+-	font.micro = TTF_OpenFont(fontPath, SCALE1(FONT_MICRO));
++	font.large = TTF_OpenFont(fontPath, GFX_menuScale(FONT_LARGE));
++	font.medium = TTF_OpenFont(fontPath, GFX_menuScale(FONT_MEDIUM));
++	font.small = TTF_OpenFont(fontPath, GFX_menuScale(FONT_SMALL));
++	font.tiny = TTF_OpenFont(fontPath, GFX_menuScale(FONT_TINY));
++	font.micro = TTF_OpenFont(fontPath, GFX_menuScale(FONT_MICRO));
+ 
+ 	TTF_SetFontStyle(font.large, CFG_getFontStyle());
+ 	TTF_SetFontStyle(font.medium, CFG_getFontStyle());
+@@ -400,7 +409,8 @@ int GFX_updateColors(void)
+ 	THEME_COLOR5 = mapUint(CFG_getColor(COLOR_LIST_TEXT_SELECTED));
  	THEME_COLOR6 = mapUint(CFG_getColor(COLOR_HINT));
  	THEME_COLOR7 = mapUint(CFG_getColor(COLOR_BACKGROUND));
 -	ALT_BUTTON_TEXT_COLOR = uintToColour(CFG_getColor(COLOR_ACCENT2));
@@ -8,10 +58,29 @@
 +		? COLOR_BUTTON_TEXT : uintToColour(CFG_getColor(COLOR_ACCENT2));
  
  	return 0;
-@@ -515,6 +516,22 @@
+ }
+@@ -426,6 +436,17 @@ SDL_Surface *GFX_init(int mode)
+ 	// TODO: all this doesn't really belong here...
+ 	// tried adding to PWR_init() but that was no good (not sure why)
+ 	
++	const char *zero_res = getenv("ZERO_MUSIC_RES_PATH");
++	if (zero_res) {
++		char path[MAX_PATH];
++		snprintf(path, sizeof(path), "%s/assets@1.875x.png", zero_res);
++		SDL_Surface *sheet = IMG_Load(path);
++		if (sheet) {
++			gfx.zero_assets = SDL_ConvertSurfaceFormat(sheet, SDL_PIXELFORMAT_RGBA32, 0);
++			SDL_FreeSurface(sheet);
++		}
++		if (!gfx.zero_assets) LOG_warn("Missing stock menu atlas, using assets@2x.png\n");
++	}
+ 	CFG_init(GFX_loadSystemFont, GFX_updateColors);
+ 
+ 	// by default, we will clear with whatever background color the user prefers
+@@ -514,8 +535,23 @@ SDL_Surface *GFX_init(int mode)
+ 	asset_rects[ASSET_AUDIO] = (SDL_Rect){SCALE4(79, 104, 12, 12)};
  	asset_rects[ASSET_CONTROLLER] = (SDL_Rect){SCALE4(92, 104, 12, 12)};
  
-+	const char* zero_res = getenv("ZERO_MUSIC_RES_PATH");
 +	if (zero_res) {
 +		// MinUI Zero v1.10.1 uses the original atlas coordinates.
 +		asset_rects[ASSET_BAR_BG] = (SDL_Rect){SCALE4(15, 55, 4, 4)};
@@ -32,7 +101,9 @@
 +	else sprintf(asset_path, RES_PATH "/assets@%ix.png", FIXED_SCALE);
  	if (!exists(asset_path))
  		LOG_info("missing assets, you're about to segfault dummy!\n");
-@@ -565,7 +582,7 @@
+ 	gfx.assets = IMG_Load(asset_path);
+@@ -564,9 +600,9 @@ SDL_Surface *GFX_init(int mode)
+ 
  	char input_path[MAX_PATH];
  	sprintf(input_path, RES_PATH "/inputs@%ix.png", FIXED_SCALE);
 -	if (!exists(input_path))
@@ -42,60 +113,251 @@
 +	if (!zero_res) gfx.inputs = IMG_Load(input_path);
  
  	PLAT_clearAll();
-@@ -1962,4 +1979,17 @@
+ 
+@@ -582,6 +618,8 @@ void GFX_quit(void)
+ 	TTF_CloseFont(font.micro);
+ 
+ 	SDL_FreeSurface(gfx.assets);
++	SDL_FreeSurface(gfx.zero_assets);
++	gfx.zero_assets = NULL;
+ 	SDL_FreeSurface(gfx.inputs);
+ 
+ 	CFG_quit();
+@@ -1883,6 +1921,32 @@ void GFX_blitAsset(int asset, SDL_Rect *src_rect, SDL_Surface *dst, SDL_Rect *ds
+ 	GFX_blitAssetColor(asset, src_rect, dst, dst_rect, RGB_WHITE);
+ }
+ 
++static SDL_Rect menuAssetRect(int asset)
++{
++	SDL_Rect rect = asset_rects[asset];
++	return (SDL_Rect){
++		GFX_menuScale(rect.x / FIXED_SCALE), GFX_menuScale(rect.y / FIXED_SCALE),
++		GFX_menuScale(rect.w / FIXED_SCALE), GFX_menuScale(rect.h / FIXED_SCALE),
++	};
++}
++
++static void blitMenuAsset(int asset, const SDL_Rect *clip, SDL_Surface *dst, SDL_Rect at)
++{
++	SDL_Rect rect = menuAssetRect(asset);
++	if (clip) {
++		rect.x += clip->x;
++		rect.y += clip->y;
++		rect.w = clip->w;
++		rect.h = clip->h;
++	}
++	SDL_BlitSurface(gfx.zero_assets ? gfx.zero_assets : gfx.assets, &rect, dst, &at);
++}
++
++void GFX_blitMenuAsset(int asset, SDL_Surface *dst, int x, int y)
++{
++	blitMenuAsset(asset, NULL, dst, (SDL_Rect){x, y});
++}
++
+ static void GFX_fillRectBlend(SDL_Surface *dst, const SDL_Rect *rect, uint32_t mapped_color)
+ {
+ 	if (!dst || !rect || rect->w <= 0 || rect->h <= 0)
+@@ -1961,6 +2025,31 @@ void GFX_blitPillColor(int asset, SDL_Surface *dst, SDL_Rect *dst_rect, uint32_t
+ }
  void GFX_blitPill(int asset, SDL_Surface *dst, SDL_Rect *dst_rect)
  {
 +	if (getenv("ZERO_MUSIC_RES_PATH")) {
-+		// The stock sheet already contains the cap colors.
++		SDL_Rect sprite = menuAssetRect(asset);
++		bool menu_pill = dst_rect->h == sprite.h;
 +		int h = dst_rect->h ? dst_rect->h : asset_rects[asset].h;
 +		int half = h / 2;
 +		int middle = MAX(dst_rect->w - h, 0);
 +		int x = dst_rect->x, y = dst_rect->y;
-+		GFX_blitAsset(asset, &(SDL_Rect){0, 0, half, h}, dst, &(SDL_Rect){x, y});
++		SDL_Rect left = {0, 0, half, h};
++		SDL_Rect right = {half, 0, h - half, h};
++		SDL_Rect right_at = {x + half + middle, y};
++		uint32_t fill = asset_rgbs[asset];
++		if (menu_pill && gfx.zero_assets) {
++			const Uint8 *center = (const Uint8 *)gfx.zero_assets->pixels
++				+ (sprite.y + h / 2) * gfx.zero_assets->pitch + (sprite.x + sprite.w / 2) * 4;
++			if (center[3] == 255) fill = SDL_MapRGB(dst->format, center[0], center[1], center[2]);
++			blitMenuAsset(asset, &left, dst, (SDL_Rect){x, y});
++			blitMenuAsset(asset, &right, dst, right_at);
++		} else {
++			GFX_blitAsset(asset, &left, dst, &(SDL_Rect){x, y});
++			GFX_blitAsset(asset, &right, dst, &right_at);
++		}
 +		if (middle > 0)
-+			SDL_FillRect(dst, &(SDL_Rect){x + half, y, middle, h}, asset_rgbs[asset]);
-+		GFX_blitAsset(asset, &(SDL_Rect){half, 0, h - half, h}, dst,
-+		              &(SDL_Rect){x + half + middle, y});
++			SDL_FillRect(dst, &(SDL_Rect){x + half, y, middle, h}, fill);
 +		return;
 +	}
  	GFX_blitPillColor(asset, dst, dst_rect, asset_rgbs[asset], RGB_WHITE);
  }
-@@ -1975,4 +2005,5 @@
+ void GFX_blitPillLight(int asset, SDL_Surface *dst, SDL_Rect *dst_rect)
+@@ -1974,6 +2063,7 @@ void GFX_blitPillDark(int asset, SDL_Surface *dst, SDL_Rect *dst_rect)
+ 
  void GFX_blitInputAssetColor(int input, SDL_Rect* src_rect, SDL_Surface* dst, SDL_Rect* dst_rect, uint32_t asset_color)
  {
 +	if (!gfx.inputs) return;
  	SDL_Rect *rect = &input_rects[input];
  	SDL_Rect adj_rect = {
-@@ -2357,6 +2388,37 @@
+ 		.x = rect->x,
+@@ -2096,18 +2186,18 @@ int GFX_getButtonWidth(char *hint, char *button)
+ 
+ 	if (strlen(button) == 1 || input_asset >= 0)
+ 	{
+-		button_width += SCALE1(BUTTON_SIZE);
++		button_width += GFX_menuScale(BUTTON_SIZE);
+ 	}
+ 	else
+ 	{
+-		button_width += SCALE1(BUTTON_SIZE) / 2;
++		button_width += GFX_menuScale(BUTTON_SIZE) / 2;
+ 		TTF_SizeUTF8(special_case ? font.large : font.tiny, button, &width, NULL);
+ 		button_width += width;
+ 	}
+-	button_width += SCALE1(BUTTON_MARGIN);
++	button_width += GFX_menuScale(BUTTON_MARGIN);
+ 
+ 	TTF_SizeUTF8(font.small, hint, &width, NULL);
+-	button_width += width + SCALE1(BUTTON_MARGIN);
++	button_width += width + GFX_menuScale(BUTTON_MARGIN);
+ 	return button_width;
+ }
+ 
+@@ -2117,24 +2207,26 @@ void GFX_blitButton(char *hint, char *button, SDL_Surface *dst, SDL_Rect *dst_re
+ 	int ox = 0;
+ 
+ 	int special_case = !strcmp(button, BRIGHTNESS_BUTTON_LABEL); // TODO: oof
++	bool zero = getenv("ZERO_MUSIC_RES_PATH") != NULL;
+ 	int input_asset = HintToButton(button);
+ 
+ 	// button
+ 	if (strlen(button) == 1 || input_asset >= 0)
+ 	{
+-		GFX_blitAssetColor(ASSET_BUTTON, NULL, dst, dst_rect, THEME_COLOR1);
++		if (zero) GFX_blitMenuAsset(ASSET_BUTTON, dst, dst_rect->x, dst_rect->y);
++		else GFX_blitAssetColor(ASSET_BUTTON, NULL, dst, dst_rect, THEME_COLOR1);
+ 
+ 		// special case: if CFG_getInputPromptStyle() is anything but INPUT_STYLE_TEXT, we want to blit the prompt asset
+ 		if (input_asset >= 0)
+ 		{
+ 			GFX_blitInputAssetColor(input_asset, NULL, dst, dst_rect, THEME_COLOR3);
+-			ox += SCALE1(BUTTON_SIZE);
++			ox += GFX_menuScale(BUTTON_SIZE);
+ 		}
+ 		else {
+ 			// label
+ 			text = TTF_RenderUTF8_Blended(font.medium, button, ALT_BUTTON_TEXT_COLOR);
+-			SDL_BlitSurface(text, NULL, dst, &(SDL_Rect){dst_rect->x + (SCALE1(BUTTON_SIZE) - text->w) / 2, dst_rect->y + (SCALE1(BUTTON_SIZE) - text->h) / 2});
+-			ox += SCALE1(BUTTON_SIZE);
++			SDL_BlitSurface(text, NULL, dst, &(SDL_Rect){dst_rect->x + (GFX_menuScale(BUTTON_SIZE) - text->w) / 2, dst_rect->y + (GFX_menuScale(BUTTON_SIZE) - text->h) / 2});
++			ox += GFX_menuScale(BUTTON_SIZE);
+ 			SDL_FreeSurface(text);
+ 		}
+ 	}
+@@ -2145,27 +2237,29 @@ void GFX_blitButton(char *hint, char *button, SDL_Surface *dst, SDL_Rect *dst_re
+ 		{
+ 			GFX_blitAssetColor(ASSET_BUTTON, NULL, dst, dst_rect, THEME_COLOR1);
+ 			GFX_blitInputAssetColor(input_asset, NULL, dst, dst_rect, THEME_COLOR3);
+-			ox += SCALE1(BUTTON_SIZE);
++			ox += GFX_menuScale(BUTTON_SIZE);
+ 		}
+ 		else {
+ 			text = TTF_RenderUTF8_Blended(special_case ? font.large : font.tiny, button, ALT_BUTTON_TEXT_COLOR);
+-			GFX_blitPillDark(ASSET_BUTTON, dst, &(SDL_Rect){dst_rect->x, dst_rect->y, SCALE1(BUTTON_SIZE) / 2 + text->w, SCALE1(BUTTON_SIZE)});
+-			ox += SCALE1(BUTTON_SIZE) / 4;
++			SDL_Rect shape = {dst_rect->x, dst_rect->y, GFX_menuScale(BUTTON_SIZE) / 2 + text->w, GFX_menuScale(BUTTON_SIZE)};
++			if (zero) GFX_blitPill(ASSET_BUTTON, dst, &shape);
++			else GFX_blitPillDark(ASSET_BUTTON, dst, &shape);
++			ox += GFX_menuScale(BUTTON_SIZE) / 4;
+ 	
+-			int oy = special_case ? SCALE1(-2) : 0;
+-			SDL_BlitSurface(text, NULL, dst, &(SDL_Rect){ox + dst_rect->x, oy + dst_rect->y + (SCALE1(BUTTON_SIZE) - text->h) / 2, text->w, text->h});
++			int oy = special_case ? -GFX_menuScale(2) : 0;
++			SDL_BlitSurface(text, NULL, dst, &(SDL_Rect){ox + dst_rect->x, oy + dst_rect->y + (GFX_menuScale(BUTTON_SIZE) - text->h) / 2, text->w, text->h});
+ 			ox += text->w;
+-			ox += SCALE1(BUTTON_SIZE) / 4;
++			ox += GFX_menuScale(BUTTON_SIZE) / 4;
+ 			SDL_FreeSurface(text);
+ 		}
+ 	}
+ 
+-	ox += SCALE1(BUTTON_MARGIN);
++	ox += GFX_menuScale(BUTTON_MARGIN);
+ 
+ 	// hint text
+ 	SDL_Color text_color = uintToColour(THEME_COLOR6_255);
+ 	text = TTF_RenderUTF8_Blended(font.small, hint, text_color);
+-	SDL_BlitSurface(text, NULL, dst, &(SDL_Rect){ox + dst_rect->x, dst_rect->y + (SCALE1(BUTTON_SIZE) - text->h) / 2, text->w, text->h});
++	SDL_BlitSurface(text, NULL, dst, &(SDL_Rect){ox + dst_rect->x, dst_rect->y + (GFX_menuScale(BUTTON_SIZE) - text->h) / 2, text->w, text->h});
+ 	SDL_FreeSurface(text);
+ }
+ void GFX_blitMessage(TTF_Font *font, char *msg, SDL_Surface *dst, SDL_Rect *dst_rect)
+@@ -2356,8 +2450,78 @@ SDL_Surface* GFX_createScreenFormatSurface(int width, int height)
+ 	);
  }
  
 +extern bool Wifi_isConnected(void);
 +
++static int zeroBatteryLevel(int percent)
++{
++	// The Zero launcher uses six battery levels, including 10% at the bottom.
++	if (percent > 80) return 100;
++	if (percent > 60) return 80;
++	if (percent > 40) return 60;
++	if (percent > 20) return 40;
++	if (percent > 10) return 20;
++	return 10;
++}
++
 +static int blitZeroStatus(SDL_Surface *dst, int show_setting)
 +{
-+	int y = SCALE1(5);
++	int y = GFX_menuScale(5);
++	int height = GFX_menuScale(PILL_SIZE);
 +	if (show_setting && !GetHDMI()) {
-+		int width = SCALE1(PILL_SIZE + SETTINGS_WIDTH + 14);
++		int width = GFX_menuScale(PILL_SIZE + SETTINGS_WIDTH + 14);
 +		int x = dst->w - y - width;
-+		GFX_blitHardwareIndicator(dst, x, y, (IndicatorType)show_setting);
++		bool volume = show_setting == INDICATOR_VOLUME;
++		bool color_temp = show_setting == INDICATOR_COLORTEMP;
++		int value = volume ? GetVolume() : (color_temp ? GetColortemp() : GetBrightness());
++		int min = volume ? VOLUME_MIN : (color_temp ? COLORTEMP_MIN : BRIGHTNESS_MIN);
++		int max = volume ? VOLUME_MAX : (color_temp ? COLORTEMP_MAX : BRIGHTNESS_MAX);
++		int asset = volume ? (value > 0 ? ASSET_VOLUME : ASSET_VOLUME_MUTE) : ASSET_BRIGHTNESS;
++		GFX_blitPill(ASSET_DARK_GRAY_PILL, dst, &(SDL_Rect){x, y, width, height});
++		GFX_blitMenuAsset(asset, dst, x + GFX_menuScale(volume ? 8 : 6),
++		                               y + GFX_menuScale(volume ? 7 : 5));
++		SDL_Rect bar = {x + height, y + GFX_menuScale((PILL_SIZE - SETTINGS_SIZE) / 2),
++		                GFX_menuScale(SETTINGS_WIDTH), GFX_menuScale(SETTINGS_SIZE)};
++		GFX_blitPill(ASSET_BAR_BG, dst, &bar);
++		bar.w = bar.w * (value - min) / (max - min);
++		if (bar.w > 0 || !volume) GFX_blitPill(ASSET_BAR, dst, &bar);
 +		return width;
 +	}
 +
 +	bool wifi = SDL_AtomicGet(&pwr.is_online);
-+	int wifi_width = wifi ? SCALE1(PILL_SIZE - 3) : 0;
-+	int width = SCALE1(PILL_SIZE) + wifi_width;
++	int wifi_width = wifi ? GFX_menuScale(PILL_SIZE - 3) : 0;
++	int width = height + wifi_width;
 +	int x = dst->w - y - width;
-+	GFX_blitPill(ASSET_DARK_GRAY_PILL, dst, &(SDL_Rect){x, y, width, SCALE1(PILL_SIZE)});
++	GFX_blitPill(ASSET_DARK_GRAY_PILL, dst, &(SDL_Rect){x, y, width, height});
 +	if (wifi) {
-+		SDL_Rect glyph = asset_rects[ASSET_WIFI];
-+		GFX_blitAsset(ASSET_WIFI, NULL, dst, &(SDL_Rect){
-+			x + (SCALE1(PILL_SIZE) - glyph.w) / 2,
-+			y + (SCALE1(PILL_SIZE) - glyph.h) / 2});
++		SDL_Rect glyph = menuAssetRect(ASSET_WIFI);
++		GFX_blitMenuAsset(ASSET_WIFI, dst, x + (height - glyph.w) / 2,
++		                                  y + (height - glyph.h) / 2);
 +	}
-+	SDL_Rect battery = asset_rects[ASSET_BATTERY];
-+	GFX_blitBatteryAtPosition(dst,
-+		x + wifi_width + (SCALE1(PILL_SIZE - 1) - battery.w) / 2,
-+		y + (SCALE1(PILL_SIZE) - battery.h) / 2);
++
++	SDL_Rect battery = menuAssetRect(ASSET_BATTERY);
++	x += wifi_width + (height - battery.w - GFX_menuScale(1)) / 2;
++	y += (height - battery.h) / 2;
++	int charge = zeroBatteryLevel(SDL_AtomicGet(&pwr.charge));
++	bool charging = SDL_AtomicGet(&pwr.zero_external_power);
++	GFX_blitMenuAsset(!charging && charge <= 10 ? ASSET_BATTERY_LOW : ASSET_BATTERY, dst, x, y);
++	x += GFX_menuScale(3);
++	y += GFX_menuScale(2);
++	if (charging) GFX_blitMenuAsset(ASSET_BATTERY_BOLT, dst, x, y);
++	else {
++		SDL_Rect fill = menuAssetRect(ASSET_BATTERY_FILL);
++		int fill_width = fill.w * MIN(charge, 100) / 100;
++		if (fill_width > 0) {
++			SDL_Rect clip = {fill.w - fill_width, 0, fill_width, fill.h};
++			blitMenuAsset(charge <= 20 ? ASSET_BATTERY_FILL_LOW : ASSET_BATTERY_FILL,
++			              &clip, dst, (SDL_Rect){x + clip.x, y});
++		}
++	}
 +	return width;
 +}
 +
@@ -104,37 +366,124 @@
 +	if (getenv("ZERO_MUSIC_RES_PATH")) return blitZeroStatus(dst, show_setting);
  	int ox;
  	int oy;
-@@ -2524,6 +2586,8 @@
+ 	int ow = 0;
+@@ -2523,8 +2687,10 @@ int GFX_blitButtonGroup(char **pairs, int primary, SDL_Surface *dst, int align_r
+ 	int w = 0; // individual button dimension
  	int h = 0; // hints index
  	ow = 0;	   // full pill width
 -	ox = align_right ? dst->w - SCALE1(PADDING) : SCALE1(PADDING);
 -	oy = dst->h - SCALE1(PADDING + PILL_SIZE);
 +	bool zero = getenv("ZERO_MUSIC_RES_PATH") != NULL;
-+	int inset = zero ? SCALE1(5) : SCALE1(PADDING);
++	int inset = zero ? GFX_menuScale(5) : SCALE1(PADDING);
 +	ox = align_right ? dst->w - inset : inset;
-+	oy = dst->h - inset - SCALE1(PILL_SIZE);
++	oy = dst->h - (zero ? GFX_menuScale(5 + PILL_SIZE) : SCALE1(PADDING + PILL_SIZE));
  
  	for (int i = 0; i < 2; i++)
-@@ -2547,5 +2611,7 @@
+ 	{
+@@ -2540,20 +2706,22 @@ int GFX_blitButtonGroup(char **pairs, int primary, SDL_Surface *dst, int align_r
+ 		hints[h].button = button;
+ 		hints[h].ow = w;
+ 		h += 1;
+-		ow += SCALE1(BUTTON_MARGIN) + w;
++		ow += GFX_menuScale(BUTTON_MARGIN) + w;
+ 	}
+ 
+-	ow += SCALE1(BUTTON_MARGIN);
++	ow += GFX_menuScale(BUTTON_MARGIN);
  	if (align_right)
  		ox -= ow;
 -	GFX_blitPillColor(ASSET_WHITE_PILL, dst, &(SDL_Rect){ox, oy, ow, SCALE1(PILL_SIZE)}, THEME_COLOR2, RGB_WHITE);
-+	SDL_Rect bounds = {ox, oy, ow, SCALE1(PILL_SIZE)};
++	SDL_Rect bounds = {ox, oy, ow, GFX_menuScale(PILL_SIZE)};
 +	if (zero) GFX_blitPill(ASSET_DARK_GRAY_PILL, dst, &bounds);
 +	else GFX_blitPillColor(ASSET_WHITE_PILL, dst, &bounds, THEME_COLOR2, RGB_WHITE);
  
- 	ox += SCALE1(BUTTON_MARGIN);
-@@ -4070,5 +4136,6 @@
+-	ox += SCALE1(BUTTON_MARGIN);
+-	oy += SCALE1(BUTTON_MARGIN);
++	ox += GFX_menuScale(BUTTON_MARGIN);
++	oy += GFX_menuScale(BUTTON_MARGIN);
+ 	for (int i = 0; i < h; i++)
+ 	{
+ 		GFX_blitButton(hints[i].hint, hints[i].button, dst, &(SDL_Rect){ox, oy});
+-		ox += hints[i].ow + SCALE1(BUTTON_MARGIN);
++		ox += hints[i].ow + GFX_menuScale(BUTTON_MARGIN);
+ 	}
+ 	return ow;
+ }
+@@ -4061,6 +4229,16 @@ static void PWR_updateBatteryStatus(void)
+ 	SDL_AtomicSet(&pwr.charge, charge);
+ 	SDL_AtomicSet(&pwr.is_usb_connected, PLAT_isUSBConnected());
+ 
++	if (getenv("ZERO_MUSIC_RES_PATH")) {
++		int external_power = is_charging;
++#ifndef PLATFORM_DESKTOP
++		// Zero's bolt represents external power even after the battery is full.
++		const char *usb = "/sys/class/power_supply/axp2202-usb/online";
++		if (exists(usb)) external_power = getInt(usb) > 0;
++#endif
++		SDL_AtomicSet(&pwr.zero_external_power, external_power);
++	}
++
+ 	// this is technically redundant, but PWR_update() might not always be called to conserve battery and cycles
+ 	LEDS_applyRules();
+ }
+@@ -4069,7 +4247,17 @@ static void PWR_updateNetworkStatus(void)
+ {
  	if (SDL_AtomicGet(&pwr.poll_network_status)) {
  		int is_online;
 -		PLAT_getNetworkStatus(&is_online);
-+		if (getenv("ZERO_MUSIC_RES_PATH")) is_online = Wifi_isConnected();
-+		else PLAT_getNetworkStatus(&is_online);
++		if (getenv("ZERO_MUSIC_RES_PATH")) {
++#ifdef PLATFORM_DESKTOP
++			is_online = Wifi_isConnected();
++#else
++			// Match the launcher glyph to link state. Online features still
++			// check for a usable address through Wifi_isConnected().
++			char state[16] = {0};
++			getFile("/sys/class/net/wlan0/operstate", state, sizeof(state));
++			is_online = strncmp(state, "up", 2) == 0;
++#endif
++		} else PLAT_getNetworkStatus(&is_online);
  		SDL_AtomicSet(&pwr.is_online, is_online);
  	}
+ }
+@@ -4165,6 +4353,18 @@ void PWR_update(int *_dirty, int *_show_setting, PWR_callback_t before_sleep, PW
+ 			was_charging = is_charging;
+ 			dirty = 1;
+ 		}
++		if (getenv("ZERO_MUSIC_RES_PATH")) {
++			static int last_charge = -1, last_power = -1, last_wifi = -1;
++			int charge = zeroBatteryLevel(SDL_AtomicGet(&pwr.charge));
++			int power = SDL_AtomicGet(&pwr.zero_external_power);
++			int wifi = SDL_AtomicGet(&pwr.is_online);
++			if (charge != last_charge || power != last_power || wifi != last_wifi) {
++				last_charge = charge;
++				last_power = power;
++				last_wifi = wifi;
++				dirty = 1;
++			}
++		}
+ 		checked_charge_at = now;
+ 	}
+ 
+diff --git a/workspace/all/common/api.h b/workspace/all/common/api.h
+index e7b5d68..ca8762c 100644
+--- a/workspace/all/common/api.h
++++ b/workspace/all/common/api.h
+@@ -226,6 +226,9 @@ typedef struct GFX_Fonts {
+ } GFX_Fonts;
+ extern GFX_Fonts font;
+ 
++int GFX_menuScale(int units);
++void GFX_blitMenuAsset(int asset, SDL_Surface *dst, int x, int y);
++
+ enum {
+ 	SHARPNESS_SHARP,
+ 	SHARPNESS_CRISP,
+diff --git a/workspace/all/common/config.c b/workspace/all/common/config.c
+index aea4cb4..cfcedbe 100644
 --- a/workspace/all/common/config.c
 +++ b/workspace/all/common/config.c
-@@ -146,4 +146,18 @@
+@@ -145,6 +145,20 @@ void CFG_init(FontLoad_callback_t cb, ColorSet_callback_t ccb)
+     CFG_defaults(&settings);
      settings.onFontChange = cb;
      settings.onColorSet = ccb;
 +    if (getenv("ZERO_MUSIC_RES_PATH")) {
@@ -153,11 +502,11 @@
 +    }
      bool fontLoaded = false;
  
-@@ -556,4 +570,13 @@
-         strncpy(settings.fontFile, filename, sizeof(settings.fontFile) - 1);
+     char settingsPath[MAX_PATH];
+@@ -557,6 +571,15 @@ void CFG_setFontFile(const char* filename)
          settings.fontFile[sizeof(settings.fontFile) - 1] = '\0';
-+    }
-+
+     }
+ 
 +    const char* zero_res = getenv("ZERO_MUSIC_RES_PATH");
 +    if (zero_res) {
 +        char path[512];
@@ -165,11 +514,16 @@
 +        snprintf(path, sizeof(path), "%s/%s", zero_res, settings.fontFile);
 +        if (settings.onFontChange) settings.onFontChange(path);
 +        return;
-     }
++    }
++
+     // resolve full path: all fonts live in RES_PATH
+     char fontPath[512];
+     snprintf(fontPath, sizeof(fontPath), "%s/%s", RES_PATH, settings.fontFile);
+@@ -1600,6 +1623,7 @@ void CFG_get(const char *key, char *value)
  
-@@ -1601,4 +1624,5 @@
  void CFG_sync(void)
  {
 +    if (getenv("ZERO_MUSIC_RES_PATH")) return;
      // write to file
      char settingsPath[MAX_PATH];
+     const char *shared_userdata = getenv("SHARED_USERDATA_PATH");

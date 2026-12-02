@@ -88,7 +88,7 @@ static bool main_menu_render_text(SDL_Surface* screen, int index, bool selected,
     const char* line = main_menu_get_label(index, NULL, buffer, sizeof(buffer));
     if (!line) return false;
 
-    render_list_item_text(screen, &resume_scroll, line, Fonts_getLarge(),
+    render_list_item_text(screen, &resume_scroll, line, simple_menu_font(),
                           text_x, text_y, max_text_width, true);
     return true;
 }

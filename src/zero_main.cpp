@@ -31,6 +31,7 @@ extern "C" {
 #include "module_common.h"
 #include "module_player.h"
 #include "test_control.h"
+#include "ui_utils.h"
 
 namespace {
 
@@ -38,18 +39,16 @@ using Zero::Track;
 using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)>;
 
 constexpr int Width = 640, Height = 480;
-constexpr int Padding = 20, RowHeight = 60, RowTop = 48, Rows = 5, CoverSize = 42;
-constexpr int NowTop = 352, NowHeight = 44;
+constexpr int Rows = 5;
 constexpr size_t NoTrack = static_cast<size_t>(-1);
 
-// MinUI Zero v1.10.1 at H700's 2x scale. Positions come from GFX_init in
-// workspace/all/common/api.c in that release. Text colors are from defines.h.
-constexpr SDL_Rect WhitePill{2, 2, 60, 60}, DarkPill{130, 2, 60, 60};
-constexpr SDL_Rect Button{2, 66, 40, 40}, Volume{88, 66, 36, 32};
-constexpr SDL_Rect UpArrow{194, 46, 48, 12}, DownArrow{194, 62, 48, 12};
 constexpr SDL_Color White{255, 255, 255, 255}, Black{0, 0, 0, 255};
 constexpr SDL_Color Gray{153, 153, 153, 255}, Dark{38, 38, 38, 255};
 constexpr SDL_Color DarkText{102, 102, 102, 255};
+
+static int coverSize() {
+    return GFX_menuScale(21);
+}
 
 class VisibleCovers {
     struct Entry {
@@ -76,7 +75,7 @@ class VisibleCovers {
         }
         if (!source || source->w <= 0 || source->h <= 0) return {nullptr, SDL_FreeSurface};
 
-        constexpr int side = CoverSize;
+        const int side = coverSize();
         // Convert paletted PNGs and JPEGs before a scaled blit into an RGBA surface.
         Surface rgba(SDL_ConvertSurfaceFormat(source.get(), SDL_PIXELFORMAT_ARGB8888, 0), SDL_FreeSurface);
         if (!rgba) return {nullptr, SDL_FreeSurface};
@@ -168,46 +167,19 @@ public:
 };
 
 class StockUI {
-    Surface assets{nullptr, SDL_FreeSurface};
-    // Same stock face and sizes (16/14/12/10 at 2x) as the launcher.
-    std::array<TTF_Font*, 4> fonts{};
     SDL_Surface* screen;
 
     void fill(SDL_Rect area, SDL_Color color) const {
         SDL_FillRect(screen, &area, SDL_MapRGB(screen->format, color.r, color.g, color.b));
     }
 
-    void sprite(SDL_Rect src, int x, int y) const {
-        SDL_Rect dest{x, y, 0, 0};
-        SDL_BlitSurface(assets.get(), &src, screen, &dest);
-    }
-
-    Uint32 pillFill(SDL_Rect src) const {
-        const auto* row = static_cast<const Uint8*>(assets->pixels) +
-                          (src.y + src.h / 2) * assets->pitch;
-        Uint32 pixel;
-        memcpy(&pixel, row + (src.x + src.w / 2) * sizeof(pixel), sizeof(pixel));
-        Uint8 r, g, b;
-        SDL_GetRGB(pixel, assets->format, &r, &g, &b);
-        return SDL_MapRGB(screen->format, r, g, b);
-    }
-
-    void pill(SDL_Rect src, int x, int y, int width) const {
-        int cap = src.w / 2;
-        width = std::max(width, src.w);
-        sprite({src.x, src.y, cap, src.h}, x, y);
-        SDL_Rect mid{x + cap, y, width - src.w, src.h};
-        if (mid.w) SDL_FillRect(screen, &mid, pillFill(src));
-        sprite({src.x + cap, src.y, src.w - cap, src.h}, x + width - (src.w - cap), y);
-    }
-
-    int measure(int face, const char* content) const {
+    int measure(TTF_Font* face, const char* content) const {
         int width = 0;
-        TTF_SizeUTF8(fonts[face], content, &width, nullptr);
+        TTF_SizeUTF8(face, content, &width, nullptr);
         return width;
     }
 
-    void text(const char* content, int face, SDL_Color color, SDL_Rect box, int align = 0) const {
+    void text(const char* content, TTF_Font* face, SDL_Color color, SDL_Rect box, int align = 0) const {
         if (!content || !*content || box.w < 1) return;
         std::string clipped = content;
         if (measure(face, content) > box.w) {
@@ -221,29 +193,10 @@ class StockUI {
             } while (measure(face, (clipped + ellipsis).c_str()) > box.w);
             clipped += ellipsis;
         }
-        Surface glyphs(TTF_RenderUTF8_Blended(fonts[face], clipped.c_str(), color), SDL_FreeSurface);
+        Surface glyphs(TTF_RenderUTF8_Blended(face, clipped.c_str(), color), SDL_FreeSurface);
         if (!glyphs) return;
         SDL_Rect dest{box.x + (box.w - glyphs->w) * align / 2, box.y + (box.h - glyphs->h) / 2, 0, 0};
         SDL_BlitSurface(glyphs.get(), nullptr, screen, &dest);
-    }
-
-    void hints(bool right, const char* type, const char* first, const char* type2 = nullptr,
-               const char* second = nullptr) const {
-        constexpr int margin = 10, size = 40;
-        auto width = [&](const char* hint) { return size + margin * 2 + measure(Small, hint); };
-        int w = margin + width(first) + margin + (second ? width(second) + margin : 0);
-        int x = right ? Width - Padding - w : Padding;
-        constexpr int y = Height - Padding - DarkPill.h;
-        pill(DarkPill, x, y, w);
-        x += margin;
-        auto draw = [&](const char* label, const char* hint) {
-            sprite(Button, x, y + margin);
-            text(label, Medium, Gray, {x, y + margin, size, size}, 1);
-            text(hint, Small, White, {x + size + margin, y + margin, measure(Small, hint), size});
-            x += width(hint) + margin;
-        };
-        draw(type, first);
-        if (second) draw(type2, second);
     }
 
     static std::string time(int ms) {
@@ -257,32 +210,27 @@ class StockUI {
     }
 
 public:
-    enum { Large, Medium, Small, Tiny };
     explicit StockUI(SDL_Surface* s) : screen(s) {}
-    ~StockUI() { for (TTF_Font* font : fonts) if (font) TTF_CloseFont(font); }
-
-    bool load(const std::string& res) {
-        Surface sheet(IMG_Load((res + "/assets@2x.png").c_str()), SDL_FreeSurface);
-        if (!sheet || sheet->w < 242 || sheet->h < 106) return false;
-        assets.reset(SDL_ConvertSurfaceFormat(sheet.get(), SDL_PIXELFORMAT_ARGB8888, 0));
-        if (!assets) return false;
-        const std::string file = res + "/BPreplayBold-unhinted.otf";
-        const std::array<int, 4> sizes{32, 28, 24, 20};
-        for (size_t i = 0; i < fonts.size(); ++i) {
-            fonts[i] = TTF_OpenFont(file.c_str(), sizes[i]);
-            if (!fonts[i]) return false;
-            TTF_SetFontStyle(fonts[i], TTF_STYLE_BOLD);
-        }
-        return true;
-    }
 
     void draw(const Zero::TrackIndex& index, std::span<const size_t> songs,
               const std::vector<Zero::Group>* groups, bool albumGroups, const char* title,
               size_t selected, size_t top, size_t playing, VisibleCovers& covers, bool indexing,
-              size_t found, bool failed, bool volumeVisible, int volume, PlayerState state,
+              size_t found, bool failed, int statusIndicator, PlayerState state,
               int position, int duration) const {
+        const int padding = GFX_menuScale(10);
+        const int rowTop = GFX_menuScale(5 + PILL_SIZE);
+        const int rowHeight = GFX_menuScale(PILL_SIZE);
+        const int side = coverSize();
+        const int artworkX = padding + GFX_menuScale(11);
+        const int textX = artworkX + side + GFX_menuScale(7);
+        const int right = Width - artworkX;
+        const int detailsWidth = GFX_menuScale(60);
+        const int detailsX = right - detailsWidth;
+        const int textGap = GFX_menuScale(5);
+        const int nowTop = GFX_menuScale(5 + PILL_SIZE * (Rows + 1) + 8);
+
         fill({0, 0, Width, Height}, Black);
-        text(title, Large, White, {Padding, 5, 370, 43});
+        int statusWidth = GFX_blitHardwareGroup(screen, statusIndicator);
         const auto& list = index.tracks;
         const size_t total = groups ? groups->size() : songs.size();
         char count[64];
@@ -295,80 +243,94 @@ public:
                                        : (total == 1 ? "song" : "songs");
             snprintf(count, sizeof(count), "%zu %s", total, unit);
         }
-        text(count, Small, Gray, {400, 5, 220, 43}, 2);
+        const int headerY = GFX_menuScale(5);
+        const int countWidth = measure(font.small, count);
+        const int countX = Width - 2 * headerY - statusWidth - countWidth;
+        text(title, font.large, White, {padding, headerY, countX - padding - textGap, rowHeight});
+        text(count, font.small, Gray, {countX, headerY, countWidth, rowHeight}, 2);
 
         if (indexing || total == 0) {
             text(indexing ? "Indexing Music..." : (index.incomplete ? "Could not read Music/" : "No playable tracks"),
-                 Large, White, {Padding, 145, 600, 41}, 1);
+                 font.large, White, {padding, Height / 3, Width - 2 * padding, rowHeight}, 1);
             if (!indexing && !index.incomplete)
-                text("Add music to Music/ on your SD card", Small, Gray, {Padding, 191, 600, 38}, 1);
+                text("Add music to Music/ on your SD card", font.small, Gray,
+                     {padding, Height / 3 + rowHeight, Width - 2 * padding, GFX_menuScale(19)}, 1);
         }
 
         for (size_t row = top; row < total && row < top + Rows; ++row) {
-            int y = RowTop + static_cast<int>(row - top) * RowHeight;
+            int y = GFX_menuScale(5 + PILL_SIZE * (1 + static_cast<int>(row - top)));
             bool focus = row == selected;
-            if (focus) pill(WhitePill, Padding, y, Width - 2 * Padding);
+            SDL_Rect rowRect{padding, y, Width - 2 * padding, rowHeight};
+            if (focus) GFX_blitPill(ASSET_WHITE_PILL, screen, &rowRect);
             const SDL_Color primary = focus ? Black : White;
             const SDL_Color secondary = focus ? DarkText : Gray;
+            const SDL_Rect cover{artworkX, y + (rowHeight - side) / 2, side, side};
+
+            const char* name;
+            const char* artist;
+            std::string details;
+            int x = textX;
             if (groups) {
                 const auto& group = (*groups)[row];
-                if (albumGroups)
-                    covers.draw(group.tracks.front(), screen, {Padding + 22, y + 9, CoverSize, CoverSize});
-                const int x = albumGroups ? 98 : Padding + 24;
-                bool hasArtist = !group.artist.empty();
-                text(group.name.c_str(), Medium, primary, {x, y + (hasArtist ? 2 : 0), 468 - x, hasArtist ? 31 : 60});
-                text(group.artist.c_str(), Tiny, secondary, {x, y + 30, 468 - x, 24});
-                char size[40];
-                snprintf(size, sizeof(size), "%zu %s", group.tracks.size(), group.tracks.size() == 1 ? "song" : "songs");
-                text(size, Tiny, secondary, {468, y, 130, 60}, 2);
+                if (albumGroups) covers.draw(group.tracks.front(), screen, cover);
+                else x = artworkX;
+                name = group.name.c_str();
+                artist = group.artist.c_str();
+                details = std::to_string(group.tracks.size()) + (group.tracks.size() == 1 ? " song" : " songs");
             } else {
                 size_t track = songs[row];
                 const TrackInfo& info = list[track].info;
-                covers.draw(track, screen, {Padding + 22, y + 9, CoverSize, CoverSize});
-                text(info.title, Medium, primary, {98, y + (info.artist[0] ? 2 : 0), 394, info.artist[0] ? 31 : 60});
-                text(info.artist, Tiny, secondary, {98, y + 30, 394, 24});
-                if (info.duration_ms > 0)
-                    text(time(info.duration_ms).c_str(), Tiny, secondary, {496, y, 102, 60}, 2);
+                covers.draw(track, screen, cover);
+                name = info.title;
+                artist = info.artist;
+                if (info.duration_ms > 0) details = time(info.duration_ms);
             }
-        }
-        if (top > 0) sprite(UpArrow, (Width - UpArrow.w) / 2, RowTop - 8);
-        if (top + Rows < total) sprite(DownArrow, (Width - DownArrow.w) / 2, NowTop - 10);
 
-        fill({Padding, NowTop, Width - 2 * Padding, 2}, Dark);
+            int nameWidth = (details.empty() ? right : detailsX - textGap) - x;
+            int nameHeight = artist[0] ? GFX_menuScale(16) : rowHeight;
+            text(name, font.medium, primary, {x, y, nameWidth, nameHeight});
+            text(artist, font.tiny, secondary, {x, y + nameHeight, nameWidth, GFX_menuScale(12)});
+            text(details.c_str(), font.tiny, secondary, {detailsX, y, detailsWidth, rowHeight}, 2);
+        }
+        const int arrowX = (Width - GFX_menuScale(24)) / 2;
+        if (top > 0) GFX_blitMenuAsset(ASSET_SCROLL_UP, screen, arrowX, rowTop - GFX_menuScale(6));
+        if (top + Rows < total)
+            GFX_blitMenuAsset(ASSET_SCROLL_DOWN, screen, arrowX, nowTop - GFX_menuScale(7));
+
+        const int panelWidth = Width - 2 * padding;
+        fill({padding, nowTop, panelWidth, GFX_menuScale(1)}, Dark);
         if (playing != NoTrack) {
-            covers.draw(playing, screen, {Padding, NowTop + 3, CoverSize, CoverSize});
+            const int panelTextX = padding + side + textGap;
+            const int progressWidth = GFX_menuScale(90);
+            const int progressX = Width - padding - progressWidth;
+            const int panelTextWidth = progressX - panelTextX - textGap;
+            covers.draw(playing, screen, {padding, nowTop + GFX_menuScale(2), side, side});
             text(state == PLAYER_STATE_PAUSED ? "PAUSED" : "NOW PLAYING",
-                 Tiny, Gray, {73, NowTop + 2, 320, 20});
-            text(list[playing].info.title, Small, White, {73, NowTop + 21, 340, 24});
+                 font.tiny, Gray, {panelTextX, nowTop + GFX_menuScale(1), panelTextWidth, GFX_menuScale(10)});
+            text(list[playing].info.title, font.small, White,
+                 {panelTextX, nowTop + GFX_menuScale(11), panelTextWidth, GFX_menuScale(12)});
             std::string stamp = time(position);
             if (duration > 0) stamp += " / " + time(duration);
-            text(stamp.c_str(), Tiny, Gray, {416, NowTop + 3, 204, 27}, 2);
+            text(stamp.c_str(), font.tiny, Gray,
+                 {progressX, nowTop + GFX_menuScale(2), progressWidth, GFX_menuScale(13)}, 2);
             if (duration > 0) {
-                fill({441, NowTop + 33, 179, 4}, Dark);
-                int length = static_cast<int>(179 * int64_t(std::clamp(position, 0, duration)) / duration);
-                if (length > 0) fill({441, NowTop + 33, length, 4}, White);
+                SDL_Rect progress{progressX, nowTop + GFX_menuScale(17), progressWidth, GFX_menuScale(2)};
+                fill(progress, Dark);
+                progress.w = static_cast<int>(progressWidth * int64_t(std::clamp(position, 0, duration)) / duration);
+                if (progress.w > 0) fill(progress, White);
             }
         } else {
-            text(failed ? "COULD NOT PLAY TRACK" : "NOT PLAYING", Tiny, Gray, {Padding, NowTop + 4, 540, NowHeight});
+            text(failed ? "COULD NOT PLAY TRACK" : "NOT PLAYING", font.tiny, Gray,
+                 {padding, nowTop + GFX_menuScale(2), panelWidth, GFX_menuScale(22)});
         }
 
-        hints(false, "B", "BACK");
-        if (total) {
-            const char* action = groups ? "OPEN" : "PLAY";
-            if (playing != NoTrack) hints(true, "X", "PLAYER", "A", action);
-            else hints(true, "A", action);
-        } else if (playing != NoTrack) {
-            hints(true, "X", "PLAYER");
-        }
-        if (volumeVisible) {
-            // Neutral codec feedback, using the stock volume icon rather than a NextUI overlay.
-            const int w = 190;
-            pill(DarkPill, Width - Padding - w, 0, w);
-            sprite(Volume, Width - Padding - w + 16, 14);
-            char level[24];
-            snprintf(level, sizeof(level), "%d / 20", volume);
-            text(level, Small, White, {Width - Padding - w + 55, 0, 115, 60}, 1);
-        }
+        const char* back[] = {"B", "BACK", nullptr};
+        blit_button_group(back, false, screen, false);
+        const char* play[] = {"A", groups ? "OPEN" : "PLAY", nullptr};
+        const char* player[] = {"X", "PLAYER", nullptr};
+        const char* both[] = {"X", "PLAYER", play[0], play[1], nullptr};
+        if (playing != NoTrack) blit_button_group(total ? both : player, true, screen, true);
+        else if (total) blit_button_group(play, false, screen, true);
     }
 };
 
@@ -461,7 +423,7 @@ bool Zero_configure() {
 ModuleExitReason Zero_runCatalog(DisplayContext* display, Zero::View view) {
     SDL_Surface* screen = DisplayHelper_getSurface(display);
     StockUI ui(screen);
-    if (!screen || screen->w != Width || screen->h != Height || !ui.load(getenv("ZERO_MUSIC_RES_PATH"))) {
+    if (!screen || screen->w != Width || screen->h != Height) {
         fprintf(stderr, "Could not open the MinUI Zero catalog: %s\n", SDL_GetError());
         return MODULE_EXIT_QUIT;
     }
@@ -621,8 +583,8 @@ ModuleExitReason Zero_runCatalog(DisplayContext* display, Zero::View view) {
             const char* title = group != NoTrack ? groups[group].name.c_str()
                                : view == Zero::View::Songs ? "Songs" : albums ? "Albums" : "Artists";
             ui.draw(library, songs, showGroups ? &groups : nullptr, albums, title, cursor.selected,
-                    cursor.top, playing, covers, indexing, currentFound, failed, showVolume,
-                    volume, state, position, Player_getDuration());
+                    cursor.top, playing, covers, indexing, currentFound, failed,
+                    showVolume ? INDICATOR_VOLUME : showSetting, state, position, Player_getDuration());
             ModuleCommon_markSurfaceDrawn();
             dirty = false;
             lastFound = currentFound;

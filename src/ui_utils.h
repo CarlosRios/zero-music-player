@@ -186,7 +186,8 @@ typedef struct {
 
 // Calculate standard list layout based on screen dimensions
 ListLayout calc_list_layout(SDL_Surface* screen);
-ListLayout calc_main_menu_layout(SDL_Surface* screen);
+ListLayout calc_simple_menu_layout(SDL_Surface* screen, bool main_menu);
+TTF_Font* simple_menu_font(void);
 int menu_inset(void);
 bool menu_uses_stock_zero_layout(void);
 
@@ -308,10 +309,10 @@ typedef struct {
     int text_x;       // X position for text (after padding)
     int text_y;       // Y position for text (vertically centered in pill)
     int item_y;       // Y position of this menu item
+    int text_max_width;
 } MenuItemPos;
 
 // Render a menu item's pill background and calculate text position
-// Menu items have small spacing (2px) between them (item_h includes margin, pill uses PILL_SIZE)
 // index: menu item index (0-based)
 // prefix_width: extra width to account for (e.g., icon)
 MenuItemPos render_menu_item_pill(SDL_Surface* screen, ListLayout* layout,

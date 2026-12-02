@@ -205,7 +205,7 @@ ModuleExitReason DownloaderModule_run(DisplayContext* display) {
         // MENU STATE
         // =========================================
         if (state == DOWNLOADER_INTERNAL_MENU) {
-            menu_nav.items_per_page = calc_list_layout(screen).items_per_page;
+            menu_nav.items_per_page = calc_simple_menu_layout(screen, false).items_per_page;
             if (ListNav_step(&menu_nav, ListNavPad_read()).moved) {
                 dirty = 1;
             }

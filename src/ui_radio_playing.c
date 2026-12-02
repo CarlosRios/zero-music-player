@@ -96,7 +96,7 @@ void render_radio_playing(SDL_Surface* screen, int show_setting, int radio_selec
 
     // Source chip
     const char* chip_text = "RADIO";
-    SDL_Rect chip = draw_chip(screen, chip_text, SCALE1(PADDING), top_y);
+    SDL_Rect chip = draw_chip(screen, chip_text, menu_inset(), top_y);
 
     // Station counter "01 - 12" (like track counter in local player)
     char station_str[32];
@@ -104,7 +104,7 @@ void render_radio_playing(SDL_Surface* screen, int show_setting, int radio_selec
     SDL_Surface* station_surf = TTF_RenderUTF8_Blended(
         Fonts_getTiny(), station_str, Theme_getColor(THEME_ROLE_SECONDARY, false));
     if (station_surf) {
-        int station_x = chip.x + chip.w + SCALE1(8);
+        int station_x = chip.x + chip.w + GFX_menuScale(8);
         int station_y = top_y + (chip.h - station_surf->h) / 2;
         SDL_Rect station_at = {
             .x = station_x,
@@ -121,8 +121,8 @@ void render_radio_playing(SDL_Surface* screen, int show_setting, int radio_selec
     int info_y = total_header_height(screen, chip_height());
 
     // Max widths for text (album art is now only shown as background)
-    int max_w_half = (hw - SCALE1(PADDING * 2)) / 2;
-    int max_w_full = hw - SCALE1(PADDING * 2);
+    int max_w_half = (hw - 2 * menu_inset()) / 2;
+    int max_w_full = hw - 2 * menu_inset();
 
     // Genre (like Artist in local player) - gray, medium font
     const char* genre = (current_station && current_station->genre[0]) ? current_station->genre : "Radio";
@@ -131,14 +131,14 @@ void render_radio_playing(SDL_Surface* screen, int show_setting, int radio_selec
         Fonts_getArtist(), truncated, Theme_getColor(THEME_ROLE_SECONDARY, false));
     if (genre_surf) {
         SDL_Rect genre_at = {
-            .x = SCALE1(PADDING),
+            .x = menu_inset(),
             .y = info_y,
         };
         SDL_BlitSurface(genre_surf, NULL, screen, &genre_at);
-        info_y += genre_surf->h + SCALE1(2);
+        info_y += genre_surf->h + GFX_menuScale(2);
         SDL_FreeSurface(genre_surf);
     } else {
-        info_y += SCALE1(18);
+        info_y += GFX_menuScale(18);
     }
 
     // Station name - the size that the music player gives a track title, thus the
@@ -150,14 +150,14 @@ void render_radio_playing(SDL_Surface* screen, int show_setting, int radio_selec
         Fonts_getTitle(), truncated, Theme_getColor(THEME_ROLE_PRIMARY, false));
     if (name_surf) {
         SDL_Rect name_at = {
-            .x = SCALE1(PADDING),
+            .x = menu_inset(),
             .y = info_y,
         };
         SDL_BlitSurface(name_surf, NULL, screen, &name_at);
-        info_y += name_surf->h + SCALE1(2);
+        info_y += name_surf->h + GFX_menuScale(2);
         SDL_FreeSurface(name_surf);
     } else {
-        info_y += SCALE1(40);
+        info_y += GFX_menuScale(40);
     }
 
     // Now Playing - Title on top (white, large), Artist below (gray, small)
@@ -216,11 +216,11 @@ void render_radio_playing(SDL_Surface* screen, int show_setting, int radio_selec
                     title_font, line_buf, Theme_getColor(THEME_ROLE_PRIMARY, false));
                 if (title_surf) {
                     SDL_Rect title_at = {
-                        .x = SCALE1(PADDING),
+                        .x = menu_inset(),
                         .y = info_y,
                     };
                     SDL_BlitSurface(title_surf, NULL, screen, &title_at);
-                    info_y += title_surf->h + SCALE1(2);
+                    info_y += title_surf->h + GFX_menuScale(2);
                     SDL_FreeSurface(title_surf);
                 }
             }
@@ -238,11 +238,11 @@ void render_radio_playing(SDL_Surface* screen, int show_setting, int radio_selec
             Fonts_getSmall(), truncated, Theme_getColor(THEME_ROLE_SECONDARY, false));
         if (artist_surf) {
             SDL_Rect artist_at = {
-                .x = SCALE1(PADDING),
+                .x = menu_inset(),
                 .y = info_y,
             };
             SDL_BlitSurface(artist_surf, NULL, screen, &artist_at);
-            info_y += artist_surf->h + SCALE1(2);
+            info_y += artist_surf->h + GFX_menuScale(2);
             SDL_FreeSurface(artist_surf);
         }
     }
@@ -254,21 +254,21 @@ void render_radio_playing(SDL_Surface* screen, int show_setting, int radio_selec
             Fonts_getAlbum(), truncated, Theme_getColor(THEME_ROLE_SECONDARY, false));
         if (slogan_surf) {
             SDL_Rect slogan_at = {
-                .x = SCALE1(PADDING),
+                .x = menu_inset(),
                 .y = info_y,
             };
             SDL_BlitSurface(slogan_surf, NULL, screen, &slogan_at);
-            info_y += slogan_surf->h + SCALE1(2);
+            info_y += slogan_surf->h + GFX_menuScale(2);
             SDL_FreeSurface(slogan_surf);
         }
     }
 
     // The spectrum takes its box from the foot of the screen upward, above the row
     // of the state. The error message takes the same line.
-    int spec_h = SCALE1(50);
+    int spec_h = GFX_menuScale(50);
     int vis_y = hh - chip_footer_height(TTF_FontHeight(Fonts_getSmall())) - spec_h;
 
-    Spectrum_setPosition(SCALE1(PADDING), vis_y, hw - SCALE1(PADDING * 2), spec_h);
+    Spectrum_setPosition(menu_inset(), vis_y, hw - 2 * menu_inset(), spec_h);
 
     // === THE ROW OF THE STATE ===
     // The row holds one line of text at the foot of the screen, and the buffer
@@ -277,16 +277,16 @@ void render_radio_playing(SDL_Surface* screen, int show_setting, int radio_selec
     // surface, and its fill moves on the animation layer.
     TTF_Font* row_font = Fonts_getSmall();
     int line_h = TTF_FontHeight(row_font);
-    int row_y = screen->h - SCALE1(PADDING) - line_h;
-    int bar_w = SCALE1(60);
+    int row_y = screen->h - menu_inset() - line_h;
+    int bar_w = GFX_menuScale(60);
     track = (SDL_Rect){
-        .x = hw - SCALE1(PADDING) - bar_w,
+        .x = hw - menu_inset() - bar_w,
         .y = row_y + Fonts_getMetric(row_font, FONT_METRIC_ASCENT)
                    - Fonts_getMetric(row_font, FONT_METRIC_X_HEIGHT),
         .w = bar_w,
         .h = Fonts_getMetric(row_font, FONT_METRIC_X_HEIGHT),
     };
-    status_x = SCALE1(PADDING);
+    status_x = menu_inset();
     status_y = row_y;
     status_position_set = true;
 
@@ -301,8 +301,8 @@ void render_radio_playing(SDL_Surface* screen, int show_setting, int radio_selec
             Fonts_getSmall(), Radio_getError(), Theme_getColor(THEME_ROLE_STATUS_ERROR, false));
         if (err_text) {
             SDL_Rect err_at = {
-                .x = SCALE1(PADDING),
-                .y = vis_y - SCALE1(20),
+                .x = menu_inset(),
+                .y = vis_y - GFX_menuScale(20),
             };
             SDL_BlitSurface(err_text, NULL, screen, &err_at);
             SDL_FreeSurface(err_text);
@@ -377,7 +377,7 @@ static bool build_status_surface(void) {
     // state beside it is not.
     TTF_Font* font = Fonts_getSmall();
     int line_h = TTF_FontHeight(font);
-    int gap = SCALE1(6);
+    int gap = GFX_menuScale(6);
 
     int bitrate_w = 0, bitrate_h = 0;
     if (bitrate_str[0]) TTF_SizeUTF8(font, bitrate_str, &bitrate_w, &bitrate_h);

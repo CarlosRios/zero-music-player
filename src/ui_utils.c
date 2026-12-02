@@ -273,7 +273,7 @@ void ScrollText_paintGPU(ScrollTextState* state, TTF_Font* font,
 
 // The platform draws the status group only where the screen has the room for it.
 bool screen_has_status_group(SDL_Surface* screen) {
-    return screen->w >= SCALE1(320);
+    return screen->w >= GFX_menuScale(320);
 }
 
 int blit_button_group(const char* const* hints, bool primary, SDL_Surface* dst, bool align_right) {
@@ -286,8 +286,8 @@ int blit_button_group(const char* const* hints, bool primary, SDL_Surface* dst, 
 // platform fills it or not, thus a screen title keeps the height of a selected row on
 // each screen, as the menu of the platform does.
 static int top_of_the_pill_row_box(int box_h, bool use_status_group) {
-    return use_status_group ? SCALE1(PADDING) + (SCALE1(PILL_SIZE) - box_h) / 2
-                            : SCALE1(PADDING);
+    int inset = menu_inset();
+    return use_status_group ? inset + (GFX_menuScale(PILL_SIZE) - box_h) / 2 : inset;
 }
 
 // The chip of a playing screen shares the line of the status group. Where the
@@ -300,16 +300,16 @@ int top_of_the_chip_box(SDL_Surface* screen, int chip_h) {
 int total_header_height(SDL_Surface* screen, int chip_h) {
     // The pill row holds its own room around the pill, thus the content that follows
     // needs no gap of its own. A chip is snug, thus it takes a margin below it.
-    return screen_has_status_group(screen) ? SCALE1(PADDING + PILL_SIZE)
-                                           : SCALE1(PADDING) + chip_h + SCALE1(PADDING);
+    return screen_has_status_group(screen) ? menu_inset() + GFX_menuScale(PILL_SIZE)
+                                           : 2 * menu_inset() + chip_h;
 }
 
 int chip_footer_height(int row_h) {
-    return SCALE1(PADDING) + row_h + SCALE1(PADDING);
+    return 2 * menu_inset() + row_h;
 }
 
 int top_of_the_footer_chip_box(SDL_Surface* screen, int box_h) {
-    return screen->h - SCALE1(PADDING) - box_h;
+    return screen->h - menu_inset() - box_h;
 }
 
 bool menu_uses_stock_zero_layout(void) {
@@ -317,11 +317,15 @@ bool menu_uses_stock_zero_layout(void) {
 }
 
 int menu_inset(void) {
-    return menu_uses_stock_zero_layout() ? SCALE1(5) : SCALE1(PADDING);
+    return menu_uses_stock_zero_layout() ? GFX_menuScale(5) : SCALE1(PADDING);
+}
+
+TTF_Font* simple_menu_font(void) {
+    return menu_uses_stock_zero_layout() ? font.large : Fonts_getLarge();
 }
 
 static TTF_Font* menu_header_font(void) {
-    return menu_uses_stock_zero_layout() ? Fonts_getSmall() : Fonts_getLarge();
+    return menu_uses_stock_zero_layout() ? font.small : Fonts_getLarge();
 }
 
 static SDL_Color menu_header_color(void) {
@@ -332,10 +336,10 @@ static SDL_Color menu_header_color(void) {
 SDL_Rect screen_title_area(SDL_Surface* screen, int status_w, int text_h) {
     const bool zero = menu_uses_stock_zero_layout();
     int inset = menu_inset();
-    int padding = zero ? SCALE1(8) : SCALE1(BUTTON_PADDING);
-    int x = inset + padding;
+    int padding = zero ? GFX_menuScale(8) : SCALE1(BUTTON_PADDING);
+    int x = zero ? GFX_menuScale(5 + 8) : inset + padding;
     int right = screen->w - inset - padding - status_w;
-    int y = zero ? inset + SCALE1(4) : top_of_the_pill_row_box(text_h, true);
+    int y = zero ? GFX_menuScale(5 + 4) : top_of_the_pill_row_box(text_h, true);
     return (SDL_Rect){x, y, right - x, text_h};
 }
 
@@ -559,6 +563,10 @@ bool list_page_down(int *selected, int *scroll, int total_count, int items_per_p
 }
 
 void draw_scroll_indicator(SDL_Surface* screen, int asset, int x, int y) {
+    if (menu_uses_stock_zero_layout()) {
+        GFX_blitMenuAsset(asset, screen, x, y);
+        return;
+    }
     // The scroll assets of the platform are 24 by 6 units (`api.c`, `asset_rects`).
     int w = SCALE1(24);
     int h = SCALE1(6);
@@ -593,11 +601,11 @@ void draw_scroll_indicator(SDL_Surface* screen, int asset, int x, int y) {
 
 int scroll_indicator_height(void) {
     // The scroll assets of the platform are 6 units high (`api.c`, `asset_rects`).
-    return SCALE1(6);
+    return GFX_menuScale(6);
 }
 
 int scroll_indicator_x(SDL_Surface* screen) {
-    return (screen->w - SCALE1(24)) / 2;
+    return (screen->w - GFX_menuScale(24)) / 2;
 }
 
 // Draws the up indicator where `above` and the down indicator at `down_y` where
@@ -653,12 +661,15 @@ ListLayout calc_list_layout(SDL_Surface* screen) {
     return layout;
 }
 
-ListLayout calc_main_menu_layout(SDL_Surface* screen) {
+ListLayout calc_simple_menu_layout(SDL_Surface* screen, bool main_menu) {
     ListLayout layout = calc_list_layout(screen);
     if (menu_uses_stock_zero_layout()) {
-        layout.list_y -= layout.item_h;
-        layout.list_h += layout.item_h;
+        layout.list_y = GFX_menuScale(main_menu ? 5 : 5 + PILL_SIZE);
+        int bottom = screen->h - GFX_menuScale(5 + PILL_SIZE);
+        layout.list_h = bottom - layout.list_y - scroll_indicator_height();
+        layout.item_h = GFX_menuScale(PILL_SIZE);
         layout.items_per_page = layout.list_h / layout.item_h;
+        layout.max_width = screen->w - GFX_menuScale(5 * 2);
     }
     return layout;
 }
@@ -717,7 +728,7 @@ void render_list_item_text(SDL_Surface* screen, ScrollTextState* scroll_state,
 
 // The height of a chip, which a caller needs before it draws one.
 int chip_height(void) {
-    return TTF_FontHeight(Fonts_getTiny()) + SCALE1(CHIP_PADDING_Y * 2);
+    return TTF_FontHeight(Fonts_getTiny()) + GFX_menuScale(CHIP_PADDING_Y * 2);
 }
 
 // A chip: a short label in a rectangular outline with no fill. The player
@@ -726,10 +737,10 @@ int chip_height(void) {
 SDL_Rect draw_chip(SDL_Surface* screen, const char* text, int x, int y) {
     SDL_Surface* label = TTF_RenderUTF8_Blended(
         Fonts_getTiny(), text, Theme_getColor(THEME_ROLE_SECONDARY, false));
-    SDL_Rect box = {x, y, 0, label ? label->h + SCALE1(CHIP_PADDING_Y * 2) : SCALE1(CHIP_MIN_HEIGHT)};
+    SDL_Rect box = {x, y, 0, label ? label->h + GFX_menuScale(CHIP_PADDING_Y * 2) : GFX_menuScale(CHIP_MIN_HEIGHT)};
     if (!label) return box;
 
-    box.w = label->w + SCALE1(CHIP_PADDING_X * 2);
+    box.w = label->w + GFX_menuScale(CHIP_PADDING_X * 2);
     uint32_t outline = Theme_getPackedColor(THEME_ROLE_SECONDARY, false);
     SDL_Rect fill_rect = {
         .x = box.x,
@@ -760,8 +771,8 @@ SDL_Rect draw_chip(SDL_Surface* screen, const char* text, int x, int y) {
     };
     SDL_FillRect(screen, &fill_rect4, outline);
     SDL_Rect label_at = {
-        .x = box.x + SCALE1(CHIP_PADDING_X),
-        .y = box.y + SCALE1(CHIP_PADDING_Y),
+        .x = box.x + GFX_menuScale(CHIP_PADDING_X),
+        .y = box.y + GFX_menuScale(CHIP_PADDING_Y),
     };
     SDL_BlitSurface(label, NULL, screen,
                     &label_at);
@@ -825,9 +836,8 @@ int UI_truncateText(TTF_Font* font, const char* in_name, char* out_name, int max
 // takes, such as an icon or an indicator; give 0 where there is none. A row
 // whose text does not fit takes the whole of max_width.
 static int calc_list_item_width(TTF_Font* font, const char* text, char* truncated,
-                                int max_width, int prefix_width) {
+                                int max_width, int prefix_width, int padding) {
     int available_width = max_width - prefix_width;
-    int padding = SCALE1(BUTTON_PADDING * 2);
 
     // Check if text fits without truncation
     int raw_text_w, raw_text_h;
@@ -865,7 +875,7 @@ ListItemPos render_list_item_pill_right(SDL_Surface* screen, ListLayout* layout,
     }
 
     // Calculate text width for pill sizing (list items use medium font)
-    pos.pill_width = calc_list_item_width(Fonts_getMedium(), text, truncated, title_max_width, prefix_width);
+    pos.pill_width = calc_list_item_width(Fonts_getMedium(), text, truncated, title_max_width, prefix_width, SCALE1(BUTTON_PADDING * 2));
 
     SDL_Rect pill_rect = {menu_inset(), y, pos.pill_width, layout->item_h};
     draw_list_item_bg(screen, &pill_rect, selected);
@@ -902,7 +912,7 @@ ListItemBadgedPos render_list_item_pill_badged(SDL_Surface* screen, ListLayout* 
 
     // Calculate title pill width (reduced max to leave room for badge area)
     int title_max_width = layout->max_width - badge_area_w;
-    pos.pill_width = calc_list_item_width(Fonts_getMedium(), text, truncated, title_max_width, 0);
+    pos.pill_width = calc_list_item_width(Fonts_getMedium(), text, truncated, title_max_width, 0, SCALE1(BUTTON_PADDING * 2));
 
     // Expand pill if subtitle is wider than title
     if (subtitle && subtitle[0]) {
@@ -1043,7 +1053,7 @@ ListItemRichPos render_list_item_pill_rich(SDL_Surface* screen, ListLayout* layo
     }
 
     // Calculate pill width considering both title and subtitle
-    pos.pill_width = calc_list_item_width(Fonts_getMedium(), title, truncated, layout->max_width, image_area_w);
+    pos.pill_width = calc_list_item_width(Fonts_getMedium(), title, truncated, layout->max_width, image_area_w, SCALE1(BUTTON_PADDING * 2));
     if (subtitle && subtitle[0]) {
         int sub_w;
         TTF_SizeUTF8(Fonts_getSmall(), subtitle, &sub_w, NULL);
@@ -1110,31 +1120,33 @@ ListItemRichPos render_list_item_pill_rich(SDL_Surface* screen, ListLayout* layo
     return pos;
 }
 
-// Render a menu item's pill background and calculate text position
-// Menu items have larger spacing (PILL_SIZE + BUTTON_MARGIN) but pill height is just PILL_SIZE
-// prefix_width: extra width to account for (e.g., icon)
+// Render a menu item's selection and calculate its text bounds.
 MenuItemPos render_menu_item_pill(SDL_Surface* screen, ListLayout* layout,
-                                   const char* text, char* truncated,
-                                   int index, bool selected, int prefix_width) {
-    MenuItemPos pos;
+                                 const char* text, char* truncated,
+                                 int index, bool selected, int prefix_width) {
+    bool zero = menu_uses_stock_zero_layout();
+    int row_height = GFX_menuScale(PILL_SIZE);
+    int padding = GFX_menuScale(BUTTON_PADDING * 2);
+    int row_y = layout->list_y + index * layout->item_h;
+    int text_y = row_y + (row_height - TTF_FontHeight(simple_menu_font())) / 2;
+    if (zero) {
+        int logical_y = (layout->list_y == menu_inset() ? 5 : 5 + PILL_SIZE) + index * PILL_SIZE;
+        row_y = GFX_menuScale(logical_y);
+        text_y = GFX_menuScale(logical_y + 4);
+    }
+    TTF_Font* row_font = simple_menu_font();
+    int width = calc_list_item_width(row_font, text, truncated, layout->max_width, prefix_width, padding);
+    SDL_Rect pill = {menu_inset(), row_y, width, row_height};
+    if (zero && selected) GFX_blitPill(ASSET_WHITE_PILL, screen, &pill);
+    else draw_list_item_bg(screen, &pill, selected);
 
-    int item_h = layout->item_h;
-    pos.item_y = layout->list_y + index * item_h;
-
-    // Calculate text width for pill sizing (include prefix_width for icon)
-    // One subtraction of the prefix: the helper makes the room for it.
-    pos.pill_width = calc_list_item_width(Fonts_getLarge(), text, truncated, layout->max_width, prefix_width);
-
-    // Background pill (pill height is PILL_SIZE, not item_h)
-    SDL_Rect pill_rect = {menu_inset(), pos.item_y, pos.pill_width, SCALE1(PILL_SIZE)};
-    draw_list_item_bg(screen, &pill_rect, selected);
-
-    // Calculate text position (centered within PILL_SIZE, not item_h)
-    pos.text_x = menu_inset() + SCALE1(BUTTON_PADDING);
-    pos.text_y = pos.item_y + (menu_uses_stock_zero_layout() ? SCALE1(4)
-                       : (SCALE1(PILL_SIZE) - TTF_FontHeight(Fonts_getLarge())) / 2);
-
-    return pos;
+    return (MenuItemPos){
+        .pill_width = width,
+        .text_x = zero ? GFX_menuScale(5 + BUTTON_PADDING) : menu_inset() + SCALE1(BUTTON_PADDING),
+        .text_y = text_y,
+        .item_y = row_y,
+        .text_max_width = zero ? width - prefix_width - padding : layout->max_width - prefix_width,
+    };
 }
 
 // ============================================
@@ -1196,15 +1208,16 @@ void render_simple_menu(SDL_Surface* screen, int show_setting, int menu_selected
     char truncated[256];
     char label_buffer[256];
 
-    bool stock_main = config->main_menu && menu_uses_stock_zero_layout();
+    bool zero = menu_uses_stock_zero_layout();
+    bool stock_main = config->main_menu && zero;
     int status_width = 0;
     if (stock_main) status_width = GFX_blitHardwareGroup(screen, show_setting);
     else render_screen_header(screen, config->title, show_setting);
-    ListLayout layout = config->main_menu ? calc_main_menu_layout(screen) : calc_list_layout(screen);
+    ListLayout layout = calc_simple_menu_layout(screen, config->main_menu);
 
     // Calculate icon size and spacing (scale 24px icons to fit in PILL_SIZE)
-    int icon_size = SCALE1(menu_uses_stock_zero_layout() ? 16 : 24);
-    int icon_spacing = SCALE1(6);
+    int icon_size = GFX_menuScale(zero ? 16 : 24);
+    int icon_spacing = GFX_menuScale(6);
 
     adjust_list_scroll(menu_selected, &menu_scroll, layout.items_per_page);
 
@@ -1232,14 +1245,14 @@ void render_simple_menu(SDL_Surface* screen, int show_setting, int menu_selected
 
         // Render pill and text (account for icon width in pill calculation)
         ListLayout row_layout = layout;
-        if (stock_main && i == menu_scroll) row_layout.max_width -= status_width + menu_inset();
+        if (stock_main && i == menu_scroll) row_layout.max_width -= status_width;
         MenuItemPos pos = render_menu_item_pill(screen, &row_layout, label, truncated,
                                                 i - menu_scroll, selected, icon_offset);
 
         // Render icon if present (scale to display size)
         int text_x = pos.text_x;
         if (icon) {
-            int icon_y = pos.item_y + (SCALE1(PILL_SIZE) - icon_size) / 2;
+            int icon_y = pos.item_y + (GFX_menuScale(PILL_SIZE) - icon_size) / 2;
             SDL_Rect src_rect = {0, 0, icon->w, icon->h};
             SDL_Rect dst_rect = {pos.text_x, icon_y, icon_size, icon_size};
             SDL_BlitScaled(icon, &src_rect, screen, &dst_rect);
@@ -1250,29 +1263,20 @@ void render_simple_menu(SDL_Surface* screen, int show_setting, int menu_selected
         bool custom_rendered = false;
         if (config->render_text) {
             custom_rendered = config->render_text(screen, i, selected,
-                                                   text_x, pos.text_y, row_layout.max_width - icon_offset);
+                                                   text_x, pos.text_y, pos.text_max_width);
         }
         if (!custom_rendered) {
-            render_list_item_text(screen, NULL, truncated, Fonts_getLarge(),
-                                  text_x, pos.text_y, row_layout.max_width - icon_offset, selected);
+            render_list_item_text(screen, NULL, truncated, simple_menu_font(),
+                                  text_x, pos.text_y, pos.text_max_width, selected);
         }
 
         // Render badge if callback provided
         if (config->render_badge) {
-            config->render_badge(screen, i, selected, pos.item_y, SCALE1(PILL_SIZE));
+            config->render_badge(screen, i, selected, pos.item_y, GFX_menuScale(PILL_SIZE));
         }
     }
 
-    if (stock_main) {
-        // The first row now owns the top of the screen. Its status pill sits
-        // at the right, so keep a return arrow between the row and the footer.
-        if (menu_scroll + layout.items_per_page < config->item_count)
-            draw_scroll_indicator(screen, ASSET_SCROLL_DOWN, (screen->w - SCALE1(24)) / 2,
-                                  screen->h - menu_inset() - SCALE1(PILL_SIZE + 6));
-        if (menu_scroll > 0)
-            draw_scroll_indicator(screen, ASSET_SCROLL_UP, (screen->w - SCALE1(24)) / 2,
-                                  screen->h - menu_inset() - SCALE1(PILL_SIZE + 12));
-    } else render_scroll_indicators(screen, &layout, menu_scroll, config->item_count);
+    if (!stock_main) render_scroll_indicators(screen, &layout, menu_scroll, config->item_count);
 
     // Button hints
     const char* left_hints[] = {"START", "CONTROLS", NULL};

@@ -27,7 +27,8 @@ static void format_cache_size(long bytes, char* buf, int buf_size) {
 ListLayout calc_settings_layout(SDL_Surface* screen) {
     ListLayout layout = calc_list_layout(screen);
     if (menu_uses_stock_zero_layout()) {
-        layout.item_h = SCALE1(BUTTON_SIZE);
+        layout.list_y = GFX_menuScale(5 + PILL_SIZE);
+        layout.item_h = GFX_menuScale(BUTTON_SIZE);
         layout.items_per_page = (screen->h - 2 * layout.list_y - layout.item_h) / layout.item_h;
     }
     return layout;
@@ -101,9 +102,9 @@ void render_settings_menu(SDL_Surface* screen, int show_setting,
     if (menu_scroll < 0) menu_scroll = 0;
 
     bool zero = menu_uses_stock_zero_layout();
-    TTF_Font* font = zero ? Fonts_getSmall() : Fonts_getMedium();
-    TTF_Font* value_font = zero ? Fonts_getTiny() : font;
-    int padding = SCALE1(zero ? 8 : BUTTON_PADDING);
+    TTF_Font* label_font = zero ? font.small : Fonts_getMedium();
+    TTF_Font* value_font = zero ? font.tiny : label_font;
+    int padding = GFX_menuScale(zero ? 8 : BUTTON_PADDING);
     SettingsRow settings_rows[SETTINGS_ITEM_COUNT];
     int column_width = zero ? 0 : layout.max_width;
     int left = menu_inset();
@@ -112,10 +113,10 @@ void render_settings_menu(SDL_Surface* screen, int show_setting,
         get_settings_row(i, row);
         if (!zero) continue;
         int label_width = 0, value_width = 0;
-        TTF_SizeUTF8(font, row->label, &label_width, NULL);
+        TTF_SizeUTF8(label_font, row->label, &label_width, NULL);
         if (row->value) TTF_SizeUTF8(value_font, row->value, &value_width, NULL);
         int width = label_width + padding * 2;
-        if (row->value) width += value_width + padding * 2 + SCALE1(24);
+        if (row->value) width += value_width + padding * 2 + GFX_menuScale(24);
         if (column_width < width) column_width = width;
     }
     if (zero) {
@@ -126,17 +127,19 @@ void render_settings_menu(SDL_Surface* screen, int show_setting,
     for (int row = 0; row < layout.items_per_page && menu_scroll + row < SETTINGS_ITEM_COUNT; ++row) {
         int i = menu_scroll + row;
         bool selected = i == menu_selected;
-        int item_y = layout.list_y + row * layout.item_h;
+        int logical_row = row * BUTTON_SIZE;
+        int item_y = layout.list_y + (zero ? GFX_menuScale(logical_row) : row * layout.item_h);
         const char* label = settings_rows[i].label;
         const char* value_str = settings_rows[i].value;
 
         // Measure label text
         int text_w, text_h;
-        TTF_SizeUTF8(font, label, &text_w, &text_h);
+        TTF_SizeUTF8(label_font, label, &text_w, &text_h);
         int label_pill_width = MIN(column_width, text_w + 2 * padding);
 
         int text_x = left + padding;
-        int text_y = item_y + (zero ? SCALE1(1) : (layout.item_h - TTF_FontHeight(font)) / 2);
+        int text_y = zero ? layout.list_y + GFX_menuScale(logical_row + 1)
+                          : item_y + (layout.item_h - TTF_FontHeight(label_font)) / 2;
 
         // draw band
         if (selected && value_str) {
@@ -161,7 +164,7 @@ void render_settings_menu(SDL_Surface* screen, int show_setting,
                 int value_x = left + column_width - padding - val_surf->w;
                 SDL_Rect val_at = {
                     .x = value_x,
-                    .y = zero ? item_y + SCALE1(3) : text_y,
+                    .y = zero ? layout.list_y + GFX_menuScale(logical_row + 3) : text_y,
                     .w = 0,
                     .h = 0,
                 };
@@ -177,7 +180,7 @@ void render_settings_menu(SDL_Surface* screen, int show_setting,
 
         // draw label
         SDL_Color label_color = Theme_getColor(THEME_ROLE_PRIMARY, selected);
-        SDL_Surface* label_surf = TTF_RenderUTF8_Blended(font, label, label_color);
+        SDL_Surface* label_surf = TTF_RenderUTF8_Blended(label_font, label, label_color);
         if (label_surf) {
             SDL_Rect label_at = {
                 .x = text_x,

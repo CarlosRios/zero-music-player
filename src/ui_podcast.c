@@ -744,7 +744,7 @@ void render_podcast_manage(SDL_Surface* screen, int show_setting,
     render_screen_header(screen, "Manage Podcasts", show_setting);
 
     // Use common list layout
-    ListLayout layout = calc_list_layout(screen);
+    ListLayout layout = calc_simple_menu_layout(screen, false);
 
     adjust_list_scroll(menu_selected, &menu_scroll, layout.items_per_page);
 
@@ -759,8 +759,8 @@ void render_podcast_manage(SDL_Surface* screen, int show_setting,
                                                 i - menu_scroll, selected, 0);
 
         // Render text using standard list item text (consistent colors and font)
-        render_list_item_text(screen, NULL, truncated, Fonts_getLarge(),
-                              pos.text_x, pos.text_y, layout.max_width, selected);
+        render_list_item_text(screen, NULL, truncated, simple_menu_font(),
+                              pos.text_x, pos.text_y, pos.text_max_width, selected);
     }
 
     render_scroll_indicators(screen, &layout, menu_scroll, PODCAST_MANAGE_COUNT);

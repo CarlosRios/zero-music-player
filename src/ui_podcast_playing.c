@@ -146,7 +146,7 @@ void render_podcast_playing(SDL_Surface* screen, int show_setting,
 
     // Source chip
     const char* chip_text = "PODCAST";
-    SDL_Rect chip = draw_chip(screen, chip_text, SCALE1(PADDING), top_y);
+    SDL_Rect chip = draw_chip(screen, chip_text, menu_inset(), top_y);
 
     int next_chip_x = chip.x + chip.w;
 
@@ -158,9 +158,9 @@ void render_podcast_playing(SDL_Surface* screen, int show_setting,
         SDL_Surface* speed_surf = TTF_RenderUTF8_Blended(
             Fonts_getTiny(), speed_label, Theme_getColor(THEME_ROLE_SECONDARY, false));
         if (speed_surf) {
-            int sx = next_chip_x + SCALE1(4);
-            int speed_chip_w = speed_surf->w + SCALE1(10);
-            int speed_chip_h = speed_surf->h + SCALE1(4);
+            int sx = next_chip_x + GFX_menuScale(4);
+            int speed_chip_w = speed_surf->w + GFX_menuScale(10);
+            int speed_chip_h = speed_surf->h + GFX_menuScale(4);
             uint32_t outline = Theme_getPackedColor(THEME_ROLE_SECONDARY, false);
             SDL_Rect fill_rect = {
                 .x = sx,
@@ -193,8 +193,8 @@ void render_podcast_playing(SDL_Surface* screen, int show_setting,
             SDL_FillRect(screen,
                          &fill_rect4, outline);
             SDL_Rect speed_at = {
-                .x = sx + SCALE1(5),
-                .y = top_y + SCALE1(2),
+                .x = sx + GFX_menuScale(5),
+                .y = top_y + GFX_menuScale(2),
             };
             SDL_BlitSurface(speed_surf, NULL, screen, &speed_at);
             next_chip_x = sx + speed_chip_w;
@@ -216,7 +216,7 @@ void render_podcast_playing(SDL_Surface* screen, int show_setting,
     SDL_Surface* counter_surf = TTF_RenderUTF8_Blended(
         Fonts_getTiny(), ep_counter, Theme_getColor(THEME_ROLE_SECONDARY, false));
     if (counter_surf) {
-        int counter_x = next_chip_x + SCALE1(8);
+        int counter_x = next_chip_x + GFX_menuScale(8);
         int counter_y = top_y + (chip.h - counter_surf->h) / 2;
         SDL_Rect counter_at = {
             .x = counter_x,
@@ -231,7 +231,7 @@ void render_podcast_playing(SDL_Surface* screen, int show_setting,
 
     // === PODCAST INFO SECTION (like music player artist/title/album) ===
     int info_y = total_header_height(screen, chip_height());
-    int max_w_text = hw - SCALE1(PADDING * 2);
+    int max_w_text = hw - 2 * menu_inset();
 
     // Podcast name (like Artist in music player) - gray, artist font
     UI_truncateText(Fonts_getArtist(), feed->title, truncated, max_w_text, 0);
@@ -239,14 +239,14 @@ void render_podcast_playing(SDL_Surface* screen, int show_setting,
         Fonts_getArtist(), truncated, Theme_getColor(THEME_ROLE_SECONDARY, false));
     if (podcast_surf) {
         SDL_Rect podcast_at = {
-            .x = SCALE1(PADDING),
+            .x = menu_inset(),
             .y = info_y,
         };
         SDL_BlitSurface(podcast_surf, NULL, screen, &podcast_at);
-        info_y += podcast_surf->h + SCALE1(2);
+        info_y += podcast_surf->h + GFX_menuScale(2);
         SDL_FreeSurface(podcast_surf);
     } else {
-        info_y += SCALE1(18);
+        info_y += GFX_menuScale(18);
     }
 
     // Episode title (like Title in music player) - white, title font, with scrolling
@@ -265,7 +265,7 @@ void render_podcast_playing(SDL_Surface* screen, int show_setting,
     // A title that moves goes on the animation layer, and the painter of that
     // layer draws it. A title that fits goes on the surface of this screen.
     if (title_scroll.needs_scroll) {
-        title_scroll.last_x     = SCALE1(PADDING);
+        title_scroll.last_x     = menu_inset();
         title_scroll.last_y     = title_y;
         title_scroll.last_font  = Fonts_getTitle();
         title_scroll.last_color = Theme_getColor(THEME_ROLE_PRIMARY, false);
@@ -274,7 +274,7 @@ void render_podcast_playing(SDL_Surface* screen, int show_setting,
             Fonts_getTitle(), title, Theme_getColor(THEME_ROLE_PRIMARY, false));
         if (title_surf) {
             SDL_Rect title_at = {
-                .x = SCALE1(PADDING),
+                .x = menu_inset(),
                 .y = title_y,
                 .w = 0,
                 .h = 0,
@@ -283,16 +283,16 @@ void render_podcast_playing(SDL_Surface* screen, int show_setting,
             SDL_FreeSurface(title_surf);
         }
     }
-    info_y += TTF_FontHeight(Fonts_getTitle()) + SCALE1(2);
+    info_y += TTF_FontHeight(Fonts_getTitle()) + GFX_menuScale(2);
 
     // The row of the play time and the bar of progress is the foot of this screen,
     // as it is on the music player. The spectrum takes its box above that row, and
     // the description takes the room that is left.
     int row_h = TTF_FontHeight(Fonts_getSmall());
-    int spec_h = SCALE1(50);
+    int spec_h = GFX_menuScale(50);
     int spec_y = hh - chip_footer_height(row_h) - spec_h;
-    int spec_x = SCALE1(PADDING);
-    int spec_w = hw - SCALE1(PADDING * 2);
+    int spec_x = menu_inset();
+    int spec_w = hw - 2 * menu_inset();
 
     Spectrum_setPosition(spec_x, spec_y, spec_w, spec_h);
 
@@ -341,7 +341,7 @@ void render_podcast_playing(SDL_Surface* screen, int show_setting,
                     desc_font, last_line, Theme_getColor(THEME_ROLE_SECONDARY, false));
                 if (d) {
                     SDL_Rect d_at = {
-                        .x = SCALE1(PADDING),
+                        .x = menu_inset(),
                         .y = info_y,
                     };
                     SDL_BlitSurface(d, NULL, screen, &d_at);
@@ -378,7 +378,7 @@ void render_podcast_playing(SDL_Surface* screen, int show_setting,
                 desc_font, line_buf, Theme_getColor(THEME_ROLE_SECONDARY, false));
             if (d) {
                 SDL_Rect d_at2 = {
-                    .x = SCALE1(PADDING),
+                    .x = menu_inset(),
                     .y = info_y,
                 };
                 SDL_BlitSurface(d, NULL, screen, &d_at2);
@@ -416,14 +416,14 @@ void render_podcast_playing(SDL_Surface* screen, int show_setting,
     int bar_h = Fonts_getMetric(time_font, FONT_METRIC_X_HEIGHT);
     int digit_h = Fonts_getMetric(time_font, FONT_METRIC_DIGIT_HEIGHT);
     int ascent = Fonts_getMetric(time_font, FONT_METRIC_ASCENT);
-    int bar_x = SCALE1(PADDING) + cur_w + total_w + SCALE1(12);
+    int bar_x = menu_inset() + cur_w + total_w + GFX_menuScale(12);
     track = (SDL_Rect){
         .x = bar_x,
         .y = row_y + ascent - digit_h + (digit_h - bar_h) / 2,
-        .w = hw - SCALE1(PADDING) - bar_x,
+        .w = hw - menu_inset() - bar_x,
         .h = bar_h,
     };
-    time_x = SCALE1(PADDING);
+    time_x = menu_inset();
     time_y = row_y;
     progress_duration_ms = duration_ms;
     progress_position_set = true;

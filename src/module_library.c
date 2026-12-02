@@ -67,7 +67,7 @@ ModuleExitReason LibraryModule_run(DisplayContext* display) {
         }
 
         // Menu navigation
-        nav.items_per_page = calc_list_layout(screen).items_per_page;
+        nav.items_per_page = calc_simple_menu_layout(screen, false).items_per_page;
         if (ListNav_step(&nav, ListNavPad_read()).moved) {
             dirty = 1;
         }

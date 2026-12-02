@@ -425,7 +425,7 @@ ModuleExitReason PodcastModule_run(DisplayContext* display) {
         // =========================================
         else if (state == PODCAST_INTERNAL_MANAGE) {
             Podcast_update();
-            podcast_manage_nav.items_per_page = calc_list_layout(screen).items_per_page;
+            podcast_manage_nav.items_per_page = calc_simple_menu_layout(screen, false).items_per_page;
 
             if (ListNav_step(&podcast_manage_nav, ListNavPad_read()).moved) {
                 dirty = 1;

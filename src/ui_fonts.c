@@ -89,12 +89,12 @@ static TTF_Font* open_styled(int pixels) {
 
 void Fonts_load(void) {
     resolve_font_path();
-    app_font.xlarge = open_styled(SCALE1(FONT_XLARGE_SIZE));
-    app_font.title = open_styled(SCALE1(FONT_TITLE_SIZE));
-    app_font.large = open_styled(SCALE1(FONT_LARGE));
-    app_font.medium = open_styled(SCALE1(FONT_MEDIUM));
-    app_font.small = open_styled(SCALE1(FONT_SMALL));
-    app_font.tiny = open_styled(SCALE1(FONT_TINY));
+    app_font.xlarge = open_styled(GFX_menuScale(FONT_XLARGE_SIZE));
+    app_font.title = open_styled(GFX_menuScale(FONT_TITLE_SIZE));
+    app_font.large = open_styled(GFX_menuScale(FONT_LARGE));
+    app_font.medium = open_styled(GFX_menuScale(FONT_MEDIUM));
+    app_font.small = open_styled(GFX_menuScale(FONT_SMALL));
+    app_font.tiny = open_styled(GFX_menuScale(FONT_TINY));
 }
 
 bool Fonts_hasGlyph(void* context, const char* c) {

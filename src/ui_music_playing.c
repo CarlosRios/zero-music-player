@@ -61,7 +61,7 @@ static int draw_mode_indicator(SDL_Surface *screen, const char *label, bool on,
     SDL_BlitSurface(surf, NULL, screen, &surf_at);
     // The rule takes the color of its label, thus the two cannot drift
     if (on) {
-        SDL_Rect rule = {x, y + surf->h, w, SCALE1(1)};
+        SDL_Rect rule = {x, y + surf->h, w, GFX_menuScale(1)};
         SDL_FillRect(screen, &rule, SDL_MapRGB(screen->format, color.r, color.g, color.b));
     }
     SDL_FreeSurface(surf);
@@ -95,7 +95,7 @@ void MusicPlaying_drawLyricRow(SDL_Surface* screen, TTF_Font* font, const char* 
 static void draw_lyric_window(SDL_Surface* screen, int x, int top, int bottom, int max_w) {
     TTF_Font* font = Fonts_getSmall();
     int row_h = TTF_FontHeight(font);
-    int gap = SCALE1(LYRIC_ROW_GAP);
+    int gap = GFX_menuScale(LYRIC_ROW_GAP);
     int rows = MusicPlaying_lyricRows(bottom - top, row_h, gap);
 
     int count = Lyrics_lineCount();
@@ -145,7 +145,7 @@ void render_playing(SDL_Surface *screen, int show_setting, BrowserContext *brows
 
     // Format chip
     const char *fmt_name = get_format_name(format);
-    SDL_Rect chip = draw_chip(screen, fmt_name, SCALE1(PADDING), top_y);
+    SDL_Rect chip = draw_chip(screen, fmt_name, menu_inset(), top_y);
 
     // Track counter "01 - 03" (smaller, gray) - after the format badge
     // Use playlist counts if available (playlist_total > 0), otherwise use browser counts
@@ -156,7 +156,7 @@ void render_playing(SDL_Surface *screen, int show_setting, BrowserContext *brows
     SDL_Surface *track_surf = TTF_RenderUTF8_Blended(
         Fonts_getTiny(), track_str, Theme_getColor(THEME_ROLE_SECONDARY, false));
     if (track_surf) {
-        int track_x = chip.x + chip.w + SCALE1(8);
+        int track_x = chip.x + chip.w + GFX_menuScale(8);
         int track_y = top_y + (chip.h - track_surf->h) / 2;
         SDL_Rect track_at = {
             .x = track_x,
@@ -175,7 +175,7 @@ void render_playing(SDL_Surface *screen, int show_setting, BrowserContext *brows
 
     // Each line of the block takes the same width, thus a line that fits the screen
     // never scrolls and a line that does not fit comes in from the edge.
-    int max_w_text = hw - SCALE1(PADDING * 1);
+    int max_w_text = hw - (menu_uses_stock_zero_layout() ? 2 : 1) * menu_inset();
 
     // Artist name (Medium font, gray)
     const char *artist = info->artist[0] ? info->artist : "Unknown Artist";
@@ -184,14 +184,14 @@ void render_playing(SDL_Surface *screen, int show_setting, BrowserContext *brows
         Fonts_getArtist(), truncated, Theme_getColor(THEME_ROLE_SECONDARY, false));
     if (artist_surf) {
         SDL_Rect artist_at = {
-            .x = SCALE1(PADDING),
+            .x = menu_inset(),
             .y = info_y,
         };
         SDL_BlitSurface(artist_surf, NULL, screen, &artist_at);
-        info_y += artist_surf->h + SCALE1(2);
+        info_y += artist_surf->h + GFX_menuScale(2);
         SDL_FreeSurface(artist_surf);
     } else {
-        info_y += SCALE1(18);
+        info_y += GFX_menuScale(18);
     }
 
     // Song title (Regular font extra large, white) - with GPU scrolling animation (no background)
@@ -212,7 +212,7 @@ void render_playing(SDL_Surface *screen, int show_setting, BrowserContext *brows
     // title under it. A title at rest goes on the surface, cut at the width of
     // the block.
     if (title_scroll.needs_scroll) {
-        title_scroll.last_x = SCALE1(PADDING);
+        title_scroll.last_x = menu_inset();
         title_scroll.last_y = title_y;
         title_scroll.last_font = Fonts_getTitle();
         title_scroll.last_color = title_color;
@@ -223,7 +223,7 @@ void render_playing(SDL_Surface *screen, int show_setting, BrowserContext *brows
             SDL_Rect src = {0, 0, title_surf->w > max_w_text ? max_w_text : title_surf->w,
                             title_surf->h};
             SDL_Rect title_at = {
-                .x = SCALE1(PADDING),
+                .x = menu_inset(),
                 .y = title_y,
                 .w = 0,
                 .h = 0,
@@ -232,16 +232,16 @@ void render_playing(SDL_Surface *screen, int show_setting, BrowserContext *brows
             SDL_FreeSurface(title_surf);
         }
     }
-    info_y += TTF_FontHeight(Fonts_getTitle()) + SCALE1(2);
+    info_y += TTF_FontHeight(Fonts_getTitle()) + GFX_menuScale(2);
 
     // === SPECTRUM SECTION (GPU rendered) ===
     // The row of the play time and the indicators is the foot of this screen, thus the
     // spectrum stops above it.
-    int indicator_h = TTF_FontHeight(Fonts_getTiny()) + SCALE1(1);
-    int spec_h = SCALE1(50);
+    int indicator_h = TTF_FontHeight(Fonts_getTiny()) + GFX_menuScale(1);
+    int spec_h = GFX_menuScale(50);
     int spec_y = hh - chip_footer_height(indicator_h) - spec_h;
-    int spec_x = SCALE1(PADDING);
-    int spec_w = hw - SCALE1(PADDING * 2);
+    int spec_x = menu_inset();
+    int spec_w = hw - 2 * menu_inset();
 
     // Set position for GPU rendering (actual rendering happens in main loop)
     Spectrum_setPosition(spec_x, spec_y, spec_w, spec_h);
@@ -249,7 +249,7 @@ void render_playing(SDL_Surface *screen, int show_setting, BrowserContext *brows
     // The lyric window takes the room between the title and the spectrum. The
     // album name takes its first row where the lyrics are off.
     if (Settings_getBool(&SETTING_LYRICS_ENABLED)) {
-        draw_lyric_window(screen, SCALE1(PADDING), info_y, spec_y - SCALE1(PADDING), max_w_text);
+        draw_lyric_window(screen, menu_inset(), info_y, spec_y - menu_inset(), max_w_text);
     } else {
         lyrics_shown_current = -1;
         lyrics_shown_count = 0;
@@ -260,7 +260,7 @@ void render_playing(SDL_Surface *screen, int show_setting, BrowserContext *brows
                 Fonts_getSmall(), truncated, Theme_getColor(THEME_ROLE_SECONDARY, false));
             if (album_surf) {
                 SDL_Rect album_at = {
-                    .x = SCALE1(PADDING),
+                    .x = menu_inset(),
                     .y = info_y,
                 };
                 SDL_BlitSurface(album_surf, NULL, screen, &album_at);
@@ -275,16 +275,16 @@ void render_playing(SDL_Surface *screen, int show_setting, BrowserContext *brows
     int bottom_y = top_of_the_footer_chip_box(screen, indicator_h);
 
     // The time is on the status layer, thus the render records its place only
-    time_x = SCALE1(PADDING);
+    time_x = menu_inset();
     time_y = top_of_the_footer_chip_box(screen, TTF_FontHeight(Fonts_getSmall()));
     time_position_set = true;
 
     // The indicators fill from the right margin toward the middle.
-    int label_x = hw - SCALE1(PADDING);
+    int label_x = hw - menu_inset();
     label_x -= draw_mode_indicator(screen, "REPEAT", repeat_enabled, label_x, bottom_y);
-    label_x -= SCALE1(12);
+    label_x -= GFX_menuScale(12);
     label_x -= draw_mode_indicator(screen, "SHUFFLE", shuffle_enabled, label_x, bottom_y);
-    label_x -= SCALE1(12);
+    label_x -= GFX_menuScale(12);
     draw_mode_indicator(screen, "LYRICS", Settings_getBool(&SETTING_LYRICS_ENABLED), label_x, bottom_y);
 }
 

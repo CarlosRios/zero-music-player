@@ -13,7 +13,7 @@ Put audio in `Music/` on the card. The catalog scans that folder and its subfold
 - B returns from the full player to the list, from songs to their group, and from a catalog view to the Music Player menu.
 - The physical volume buttons control the firmware mixer.
 
-The native UI uses the exact BPreplay face, pill sprites, and button hints from the [official H700 image](https://github.com/Zero-Labs-CFW/MinUI-Zero/releases/tag/v1.10.1). It reads `.system/res/BPreplayBold-unhinted.otf` and `.system/res/assets@2x.png` from the card. It doesn't use NextUI's theme, fonts, or input sprite sheet.
+The native UI uses the exact BPreplay face, pill sprites, and button hints from the [official H700 image](https://github.com/Zero-Labs-CFW/MinUI-Zero/releases/tag/v1.10.1). It reads `.system/res/BPreplayBold-unhinted.otf` and `.system/res/assets@1.875x.png` for the 1.875× interface. The Pak also reads `.system/res/assets@2x.png` for compatibility and as a fallback. It doesn't use NextUI's theme, fonts, or input sprite sheet.
 
 ## Build and install
 
