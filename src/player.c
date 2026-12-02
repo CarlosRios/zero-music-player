@@ -8,6 +8,7 @@
 #include <strings.h>
 #include <unistd.h>
 #include <math.h>
+#include <limits.h>
 #include <fcntl.h>
 #include <dirent.h>
 
@@ -472,7 +473,7 @@ static bool mp3_seek_to_frame(drmp3* mp3, Mp3SeekState* state, int64_t frame) {
 }
 
 // Open decoder and read metadata (doesn't decode audio yet)
-static int stream_decoder_open(StreamDecoder* sd, const char* filepath) {
+static int stream_decoder_open(StreamDecoder* sd, const char* filepath, bool probe) {
     memset(sd, 0, sizeof(StreamDecoder));
 
     sd->format = Player_detectFormat(filepath);
@@ -493,7 +494,7 @@ static int stream_decoder_open(StreamDecoder* sd, const char* filepath) {
             sd->source_sample_rate = mp3->sampleRate;
             sd->source_channels = mp3->channels;
             sd->total_frames = drmp3_get_pcm_frame_count(mp3);
-            sd->mp3_seek = mp3_seek_open(filepath, mp3, sd->total_frames);
+            if (!probe) sd->mp3_seek = mp3_seek_open(filepath, mp3, sd->total_frames);
             break;
         }
         case AUDIO_FORMAT_WAV: {
@@ -570,7 +571,7 @@ static int stream_decoder_open(StreamDecoder* sd, const char* filepath) {
             fseek(m4a->file, 0, SEEK_SET);
 
             // Open MP4 demuxer
-            int track_count = MP4D_open(&m4a->mp4, m4a_read_callback, m4a->file, file_size);
+            int track_count = MP4D_open(&m4a->mp4, m4a_read_callback, m4a->file, file_size, 0);
             if (track_count == 0) {
                 fclose(m4a->file);
                 free(m4a);
@@ -1930,18 +1931,27 @@ void Player_quit(void) {
 
 // ============ METADATA PARSING ============
 
-// Decode an embedded image (JPEG, PNG) into the album art, if the track has none yet
-static void set_album_art(const void* data, size_t size) {
-    if (player.album_art || !data || size == 0) return;
+// Tag readers also serve the library scanner. Do not share their state with
+// the audio callback or the track currently playing.
+typedef struct {
+    TrackInfo* info;
+    SDL_Surface* art;
+    char* lyrics;
+    bool read_art;
+    bool read_lyrics;
+} TrackTags;
+
+static void set_album_art(TrackTags* tags, const void* data, size_t size) {
+    if (!tags->read_art || tags->art || !data || size == 0 || size > INT_MAX) return;
 
     SDL_RWops* rw = SDL_RWFromConstMem(data, (int)size);
     if (!rw) return;
-    player.album_art = IMG_Load_RW(rw, 1);  // 1 = auto-close RWops
+    tags->art = IMG_Load_RW(rw, 1);  // 1 = auto-close RWops
 }
 
 // Keep a lyrics tag of the track, if it has none yet. `len` is the text length in bytes.
-static void set_embedded_lyrics(const char* text, size_t len) {
-    if (player.lyrics || !text) return;
+static void set_embedded_lyrics(TrackTags* tags, const char* text, size_t len) {
+    if (!tags->read_lyrics || tags->lyrics || !text) return;
 
     // One byte of ISO-8859-1 gives two bytes of UTF-8 at most
     size_t size = len * 2 + 1;
@@ -1957,7 +1967,7 @@ static void set_embedded_lyrics(const char* text, size_t len) {
     }
 
     lyrics[len] = '\0';
-    player.lyrics = lyrics;
+    tags->lyrics = lyrics;
 }
 
 // Helper: read syncsafe integer (ID3v2)
@@ -1983,7 +1993,7 @@ static void copy_metadata_string(char* dest, const char* src, size_t max_len) {
 }
 
 // Parse ID3v1 tag (at end of file, 128 bytes) into the fields that are still empty
-static void parse_id3v1(const char* filepath) {
+static void parse_id3v1(TrackTags* tags, const char* filepath) {
     FILE* f = fopen(filepath, "rb");
     if (!f) return;
 
@@ -1999,22 +2009,22 @@ static void parse_id3v1(const char* filepath) {
     }
     fclose(f);
 
-    if (player.track_info.title[0] == '\0') {
-        ID3_readV1Field(player.track_info.title, sizeof(player.track_info.title), tag,
+    if (tags->info->title[0] == '\0') {
+        ID3_readV1Field(tags->info->title, sizeof(tags->info->title), tag,
                         ID3_V1_TITLE);
     }
-    if (player.track_info.artist[0] == '\0') {
-        ID3_readV1Field(player.track_info.artist, sizeof(player.track_info.artist), tag,
+    if (tags->info->artist[0] == '\0') {
+        ID3_readV1Field(tags->info->artist, sizeof(tags->info->artist), tag,
                         ID3_V1_ARTIST);
     }
-    if (player.track_info.album[0] == '\0') {
-        ID3_readV1Field(player.track_info.album, sizeof(player.track_info.album), tag,
+    if (tags->info->album[0] == '\0') {
+        ID3_readV1Field(tags->info->album, sizeof(tags->info->album), tag,
                         ID3_V1_ALBUM);
     }
 }
 
 // Parse ID3v2 tag (at beginning of file)
-static void parse_id3v2(const char* filepath) {
+static void parse_id3v2(TrackTags* tags, const char* filepath) {
     FILE* f = fopen(filepath, "rb");
     if (!f) return;
 
@@ -2036,62 +2046,71 @@ static void parse_id3v2(const char* filepath) {
     uint32_t tag_size = read_syncsafe_int(&header[6]);
 
 
-    // Read entire tag
-    uint8_t* tag_data = (uint8_t*)malloc(tag_size);
-    if (!tag_data) {
+    if (version_major != 3 && version_major != 4) {
         fclose(f);
         return;
     }
-
-    if (fread(tag_data, 1, tag_size, f) != tag_size) {
-        free(tag_data);
-        fclose(f);
-        return;
-    }
-    fclose(f);
-
-    // Parse frames
-    uint32_t pos = 0;
-    while (pos + 10 < tag_size) {
-        // Frame header: ID(4) + Size(4) + Flags(2)
-        char frame_id[5];
-        memcpy(frame_id, &tag_data[pos], 4);
-        frame_id[4] = '\0';
-
-        // Check for padding (all zeros)
-        if (frame_id[0] == '\0') break;
-
-        uint32_t frame_size;
-        if (version_major == 4) {
-            frame_size = read_syncsafe_int(&tag_data[pos + 4]);
-        } else {
-            frame_size = read_be32(&tag_data[pos + 4]);
+    // Move over an optional extended header. v2.3 excludes the four length
+    // bytes from its size whereas v2.4 includes them.
+    if (header[5] & 0x40) {
+        uint8_t size[4];
+        if (tag_size < 4 || fread(size, 1, sizeof(size), f) != sizeof(size)) {
+            fclose(f);
+            return;
         }
+        uint32_t length = version_major == 4 ? read_syncsafe_int(size) : read_be32(size);
+        if (version_major == 3 && length <= tag_size - 4) length += 4;
+        if (length < 4 || length > tag_size || fseek(f, length - 4, SEEK_CUR) != 0) {
+            fclose(f);
+            return;
+        }
+        tag_size -= length;
+    }
 
-        // Skip flags
-        pos += 10;
+    // By stepping over unneeded frames, an index scan never reads the large
+    // APIC frame just to get the title and artist.
+    while (tag_size >= 10) {
+        uint8_t frame[10];
+        if (fread(frame, 1, sizeof(frame), f) != sizeof(frame) || !frame[0]) break;
+        char frame_id[5];
+        memcpy(frame_id, frame, 4);
+        frame_id[4] = '\0';
+        tag_size -= sizeof(frame);
+        uint32_t frame_size = version_major == 4 ? read_syncsafe_int(&frame[4]) : read_be32(&frame[4]);
+        if (frame_size == 0 || frame_size > tag_size) break;
+        tag_size -= frame_size;
 
-        // A subtraction, because a sum with a large frame size can wrap
-        if (frame_size == 0 || frame_size > tag_size - pos) break;
+        bool want = strcmp(frame_id, "TIT2") == 0 || strcmp(frame_id, "TPE1") == 0 ||
+                    strcmp(frame_id, "TALB") == 0 ||
+                    (tags->read_art && strcmp(frame_id, "APIC") == 0) ||
+                    (tags->read_lyrics && strcmp(frame_id, "USLT") == 0);
+        if (!want || frame_size > 16 * 1024 * 1024) {
+            if (fseek(f, frame_size, SEEK_CUR) != 0) break;
+            continue;
+        }
+        uint8_t* frame_data = (uint8_t*)malloc(frame_size);
+        if (!frame_data) break;
+        if (fread(frame_data, 1, frame_size, f) != frame_size) {
+            free(frame_data);
+            break;
+        }
 
         // Process text frames (TIT2, TPE1, TALB, etc.)
         if (frame_id[0] == 'T' && frame_size > 1) {
-            const uint8_t* frame_data = &tag_data[pos];
             char temp[256];
             ID3_textToUtf8(temp, sizeof(temp), frame_data[0], &frame_data[1], frame_size - 1);
 
             // Assign to appropriate field
             if (strcmp(frame_id, "TIT2") == 0 && temp[0]) {  // Title
-                copy_metadata_string(player.track_info.title, temp, sizeof(player.track_info.title));
+                copy_metadata_string(tags->info->title, temp, sizeof(tags->info->title));
             } else if (strcmp(frame_id, "TPE1") == 0 && temp[0]) {  // Artist
-                copy_metadata_string(player.track_info.artist, temp, sizeof(player.track_info.artist));
+                copy_metadata_string(tags->info->artist, temp, sizeof(tags->info->artist));
             } else if (strcmp(frame_id, "TALB") == 0 && temp[0]) {  // Album
-                copy_metadata_string(player.track_info.album, temp, sizeof(player.track_info.album));
+                copy_metadata_string(tags->info->album, temp, sizeof(tags->info->album));
             }
         }
         // Process USLT frame (unsynced lyrics): encoding, language(3), description, text
-        else if (strcmp(frame_id, "USLT") == 0 && frame_size > 4 && player.lyrics == NULL) {
-            const uint8_t* frame_data = &tag_data[pos];
+        else if (tags->read_lyrics && strcmp(frame_id, "USLT") == 0 && frame_size > 4 && tags->lyrics == NULL) {
             uint8_t encoding = frame_data[0];
             size_t offset = 4;
             offset += ID3_skipText(encoding, &frame_data[offset], frame_size - offset);
@@ -2107,14 +2126,13 @@ static void parse_id3v2(const char* filepath) {
                 char* converted = (char*)malloc(size);
                 if (converted) {
                     size_t length = ID3_textToUtf8(converted, size, encoding, text, text_len);
-                    set_embedded_lyrics(converted, length);
+                    set_embedded_lyrics(tags, converted, length);
                     free(converted);
                 }
             }
         }
         // Process APIC frame (album art) - only if we don't already have art
-        else if (strcmp(frame_id, "APIC") == 0 && frame_size > 10 && player.album_art == NULL) {
-            const uint8_t* frame_data = &tag_data[pos];
+        else if (tags->read_art && strcmp(frame_id, "APIC") == 0 && frame_size > 10 && tags->art == NULL) {
             uint8_t encoding = frame_data[0];
             size_t offset = 1;
 
@@ -2134,16 +2152,16 @@ static void parse_id3v2(const char* filepath) {
                     const uint8_t* image_data = &frame_data[offset];
 
                     // Prefer front cover (type 3), but accept any if we have none
-                    if (pic_type == 3 || player.album_art == NULL) {
+                    if (pic_type == 3 || tags->art == NULL) {
                         SDL_RWops* rw = SDL_RWFromConstMem(image_data, image_size);
                         if (rw) {
                             SDL_Surface* art = IMG_Load_RW(rw, 1);  // 1 = auto-close RWops
                             if (art) {
                                 // Free previous art if we're replacing with front cover
-                                if (player.album_art) {
-                                    SDL_FreeSurface(player.album_art);
+                                if (tags->art) {
+                                    SDL_FreeSurface(tags->art);
                                 }
-                                player.album_art = art;
+                                tags->art = art;
                             }
                         }
                     }
@@ -2151,22 +2169,20 @@ static void parse_id3v2(const char* filepath) {
             }
         }
 
-        pos += frame_size;
+        free(frame_data);
     }
-
-    free(tag_data);
-
+    fclose(f);
 }
 
 // Parse MP3 metadata (ID3v2 first, then ID3v1 as fallback)
-static void parse_mp3_metadata(const char* filepath) {
+static void parse_mp3_metadata(TrackTags* tags, const char* filepath) {
     // Try ID3v2 first (more modern, more info)
-    parse_id3v2(filepath);
+    parse_id3v2(tags, filepath);
 
     // Fall back to ID3v1 for any missing fields
-    if (player.track_info.title[0] == '\0' || player.track_info.artist[0] == '\0' ||
-        player.track_info.album[0] == '\0') {
-        parse_id3v1(filepath);
+    if (tags->info->title[0] == '\0' || tags->info->artist[0] == '\0' ||
+        tags->info->album[0] == '\0') {
+        parse_id3v1(tags, filepath);
     }
 }
 
@@ -2199,7 +2215,7 @@ static size_t base64_decode_inplace(char* text) {
 // decoded METADATA_BLOCK_PICTURE comment of Ogg Vorbis and Opus. All fields are big-endian:
 // type, MIME length, MIME, description length, description, width, height, depth,
 // colors, data length, data.
-static void parse_flac_picture(const uint8_t* p, size_t size) {
+static void parse_flac_picture(TrackTags* tags, const uint8_t* p, size_t size) {
     size_t pos = 4;  // picture type
 
     for (int i = 0; i < 2; i++) {  // MIME type, then description
@@ -2216,11 +2232,11 @@ static void parse_flac_picture(const uint8_t* p, size_t size) {
     pos += 4;
     if (data_len > size - pos) return;
 
-    set_album_art(&p[pos], data_len);
+    set_album_art(tags, &p[pos], data_len);
 }
 
 // Parse M4A metadata (iTunes-style tags in the MP4 container)
-static void parse_m4a_metadata(const char* filepath) {
+static void parse_m4a_metadata(TrackTags* tags, const char* filepath) {
     FILE* f = fopen(filepath, "rb");
     if (!f) return;
 
@@ -2231,35 +2247,35 @@ static void parse_m4a_metadata(const char* filepath) {
     // MP4D_close frees and clears each pointer, so it is safe after a failed MP4D_open too
     MP4D_demux_t mp4;
     memset(&mp4, 0, sizeof(mp4));
-    MP4D_open(&mp4, m4a_read_callback, f, file_size);
+    MP4D_open(&mp4, m4a_read_callback, f, file_size, tags->read_art);
 
     // Copy metadata from minimp4's parsed tags
     if (mp4.tag.title && mp4.tag.title[0]) {
-        copy_metadata_string(player.track_info.title, (const char*)mp4.tag.title,
-                           sizeof(player.track_info.title));
+        copy_metadata_string(tags->info->title, (const char*)mp4.tag.title,
+                           sizeof(tags->info->title));
     }
 
     if (mp4.tag.artist && mp4.tag.artist[0]) {
-        copy_metadata_string(player.track_info.artist, (const char*)mp4.tag.artist,
-                           sizeof(player.track_info.artist));
+        copy_metadata_string(tags->info->artist, (const char*)mp4.tag.artist,
+                           sizeof(tags->info->artist));
     }
 
     if (mp4.tag.album && mp4.tag.album[0]) {
-        copy_metadata_string(player.track_info.album, (const char*)mp4.tag.album,
-                           sizeof(player.track_info.album));
+        copy_metadata_string(tags->info->album, (const char*)mp4.tag.album,
+                           sizeof(tags->info->album));
     }
 
-    if (mp4.tag.lyrics) set_embedded_lyrics((const char*)mp4.tag.lyrics, strlen((const char*)mp4.tag.lyrics));
+    if (mp4.tag.lyrics) set_embedded_lyrics(tags, (const char*)mp4.tag.lyrics, strlen((const char*)mp4.tag.lyrics));
 
     // Load cover art if present
-    if (mp4.tag.cover) set_album_art(mp4.tag.cover, mp4.tag.cover_size);
+    if (mp4.tag.cover) set_album_art(tags, mp4.tag.cover, mp4.tag.cover_size);
 
     MP4D_close(&mp4);
     fclose(f);
 }
 
 // Parse Vorbis comments (for OGG and FLAC)
-static void parse_vorbis_comment(const char* comment) {
+static void parse_vorbis_comment(TrackTags* tags, const char* comment) {
     if (!comment) return;
 
     // Vorbis comments are in format "KEY=VALUE"
@@ -2270,102 +2286,105 @@ static void parse_vorbis_comment(const char* comment) {
     const char* value = eq + 1;
 
     if (strncasecmp(comment, "TITLE", key_len) == 0 && key_len == 5) {
-        copy_metadata_string(player.track_info.title, value, sizeof(player.track_info.title));
+        copy_metadata_string(tags->info->title, value, sizeof(tags->info->title));
     } else if (strncasecmp(comment, "ARTIST", key_len) == 0 && key_len == 6) {
-        copy_metadata_string(player.track_info.artist, value, sizeof(player.track_info.artist));
+        copy_metadata_string(tags->info->artist, value, sizeof(tags->info->artist));
     } else if (strncasecmp(comment, "ALBUM", key_len) == 0 && key_len == 5) {
-        copy_metadata_string(player.track_info.album, value, sizeof(player.track_info.album));
+        copy_metadata_string(tags->info->album, value, sizeof(tags->info->album));
     } else if ((key_len == 6 && strncasecmp(comment, "LYRICS", key_len) == 0) ||
                (key_len == 14 && strncasecmp(comment, "UNSYNCEDLYRICS", key_len) == 0)) {
-        set_embedded_lyrics(value, strlen(value));
+        set_embedded_lyrics(tags, value, strlen(value));
     } else if (key_len == 22 && strncasecmp(comment, "METADATA_BLOCK_PICTURE", key_len) == 0 &&
-               player.album_art == NULL) {
+               tags->read_art && tags->art == NULL) {
         // A base64 FLAC picture structure
         char* bytes = strdup(value);
         if (!bytes) return;
         size_t size = base64_decode_inplace(bytes);
-        parse_flac_picture((const uint8_t*)bytes, size);
+        parse_flac_picture(tags, (const uint8_t*)bytes, size);
         free(bytes);
     }
 }
 
-// FLAC metadata callback
-static void flac_metadata_callback(void* pUserData, drflac_metadata* pMetadata) {
-    (void)pUserData;
-
-    if (pMetadata->type == DRFLAC_METADATA_BLOCK_TYPE_PICTURE) {
-        // dr_flac has already read the fields; pPictureData is NULL if it could not allocate
-        set_album_art(pMetadata->data.picture.pPictureData, pMetadata->data.picture.pictureDataSize);
-        return;
-    }
-
-    if (pMetadata->type == DRFLAC_METADATA_BLOCK_TYPE_VORBIS_COMMENT) {
-        // Parse Vorbis comments
-        const drflac_vorbis_comment_iterator* comments = NULL;
-        uint32_t commentCount = pMetadata->data.vorbis_comment.commentCount;
-        const char* pComments = (const char*)pMetadata->data.vorbis_comment.pComments;
-
-        // Iterate through comments
-        for (uint32_t i = 0; i < commentCount; i++) {
-            uint32_t commentLength;
-            if (pComments) {
-                // Read comment length (little-endian 32-bit)
-                commentLength = *(const uint32_t*)pComments;
-                pComments += 4;
-
-                // Create null-terminated copy
-                char* comment = (char*)malloc(commentLength + 1);
-                if (comment) {
-                    memcpy(comment, pComments, commentLength);
-                    comment[commentLength] = '\0';
-                    parse_vorbis_comment(comment);
-                    free(comment);
+// Read FLAC metadata blocks without touching PICTURE blocks during indexing.
+static void parse_flac_metadata(TrackTags* tags, const char* filepath) {
+    FILE* file = fopen(filepath, "rb");
+    if (!file) return;
+    uint8_t header[4];
+    long offset = id3v2_tag_bytes(file);
+    if (fseek(file, offset, SEEK_SET) == 0 &&
+        fread(header, 1, sizeof(header), file) == sizeof(header) &&
+        memcmp(header, "fLaC", 4) == 0) {
+        while (fread(header, 1, sizeof(header), file) == sizeof(header)) {
+            unsigned type = header[0] & 127;
+            size_t length = ((size_t)header[1] << 16) | ((size_t)header[2] << 8) | header[3];
+            if (type == 4 || (type == 6 && tags->read_art && !tags->art)) {
+                uint8_t* block = (uint8_t*)malloc(length + 1);
+                if (!block) break;
+                if (fread(block, 1, length, file) != length) {
+                    free(block);
+                    break;
                 }
-
-                pComments += commentLength;
+                if (type == 6) {
+                    parse_flac_picture(tags, block, length);
+                } else if (length >= 8) {
+                    // Skip vendor text and the comment count, then read bounded strings.
+                    uint32_t vendor = (uint32_t)block[0] | ((uint32_t)block[1] << 8) |
+                                      ((uint32_t)block[2] << 16) | ((uint32_t)block[3] << 24);
+                    size_t pos = vendor <= length - 8 ? (size_t)vendor + 8 : length;
+                    while (length - pos >= 4) {
+                        uint8_t* p = &block[pos];
+                        size_t bytes = (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+                                       ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+                        pos += 4;
+                        if (bytes > length - pos) break;
+                        uint8_t saved = pos + bytes == length ? 0 : block[pos + bytes];
+                        block[pos + bytes] = 0;
+                        parse_vorbis_comment(tags, (const char*)&block[pos]);
+                        block[pos + bytes] = saved;
+                        pos += bytes;
+                    }
+                }
+                free(block);
+            } else if (fseek(file, (long)length, SEEK_CUR) != 0) {
+                break;
             }
+            if (header[0] & 0x80) break;
         }
     }
-}
-
-// Parse FLAC metadata (Vorbis comment block)
-static void parse_flac_metadata(const char* filepath) {
-    // dr_flac gives the metadata blocks only to a callback while it opens the file
-    drflac* flac = drflac_open_file_with_metadata(filepath, flac_metadata_callback, NULL, NULL);
-    if (flac) drflac_close(flac);
+    fclose(file);
 }
 
 // Parse OGG metadata (Vorbis comment tags)
-static void parse_ogg_metadata(const char* filepath) {
+static void parse_ogg_metadata(TrackTags* tags, const char* filepath) {
     int error;
     stb_vorbis* vorbis = stb_vorbis_open_filename(filepath, &error, NULL);
     if (!vorbis) return;
 
     stb_vorbis_comment comments = stb_vorbis_get_comment(vorbis);
     for (int i = 0; i < comments.comment_list_length; i++)
-        parse_vorbis_comment(comments.comment_list[i]);
+        parse_vorbis_comment(tags, comments.comment_list[i]);
 
     stb_vorbis_close(vorbis);
 }
 
 // Parse Opus metadata (Vorbis comment tags)
-static void parse_opus_metadata(const char* filepath) {
+static void parse_opus_metadata(TrackTags* tags, const char* filepath) {
     // A partial open reads only the headers, and the tags of the first link are available
     int error;
     OggOpusFile* of = op_test_file(filepath, &error);
     if (!of) return;
 
-    const OpusTags* tags = op_tags(of, 0);
-    if (tags) {
-        for (int i = 0; i < tags->comments; i++)
-            parse_vorbis_comment(tags->user_comments[i]);
+    const OpusTags* comments = op_tags(of, 0);
+    if (comments) {
+        for (int i = 0; i < comments->comments; i++)
+            parse_vorbis_comment(tags, comments->user_comments[i]);
     }
 
     op_free(of);
 }
 
 // Parse WAV metadata (RIFF LIST/INFO chunk)
-static void parse_wav_metadata(const char* filepath) {
+static void parse_wav_metadata(TrackTags* tags, const char* filepath) {
     drwav wav;
     if (!drwav_init_file_with_metadata(&wav, filepath, 0, NULL)) return;
 
@@ -2374,14 +2393,14 @@ static void parse_wav_metadata(const char* filepath) {
         char* dest;
         size_t dest_size;
         if (md->type == drwav_metadata_type_list_info_title) {
-            dest = player.track_info.title;
-            dest_size = sizeof(player.track_info.title);
+            dest = tags->info->title;
+            dest_size = sizeof(tags->info->title);
         } else if (md->type == drwav_metadata_type_list_info_artist) {
-            dest = player.track_info.artist;
-            dest_size = sizeof(player.track_info.artist);
+            dest = tags->info->artist;
+            dest_size = sizeof(tags->info->artist);
         } else if (md->type == drwav_metadata_type_list_info_album) {
-            dest = player.track_info.album;
-            dest_size = sizeof(player.track_info.album);
+            dest = tags->info->album;
+            dest_size = sizeof(tags->info->album);
         } else {
             continue;
         }
@@ -2395,26 +2414,26 @@ static void parse_wav_metadata(const char* filepath) {
 }
 
 // Read the tags of a file into track_info, before its decoder opens
-static void parse_metadata(AudioFormat format, const char* filepath) {
+static void parse_metadata(TrackTags* tags, AudioFormat format, const char* filepath) {
     switch (format) {
         case AUDIO_FORMAT_MP3:
         case AUDIO_FORMAT_AAC:  // raw ADTS has no tag format of its own; taggers add ID3 as for MP3
-            parse_mp3_metadata(filepath);
+            parse_mp3_metadata(tags, filepath);
             break;
         case AUDIO_FORMAT_WAV:
-            parse_wav_metadata(filepath);
+            parse_wav_metadata(tags, filepath);
             break;
         case AUDIO_FORMAT_FLAC:
-            parse_flac_metadata(filepath);
+            parse_flac_metadata(tags, filepath);
             break;
         case AUDIO_FORMAT_OGG:
-            parse_ogg_metadata(filepath);
+            parse_ogg_metadata(tags, filepath);
             break;
         case AUDIO_FORMAT_OPUS:
-            parse_opus_metadata(filepath);
+            parse_opus_metadata(tags, filepath);
             break;
         case AUDIO_FORMAT_M4A:
-            parse_m4a_metadata(filepath);
+            parse_m4a_metadata(tags, filepath);
             break;
         case AUDIO_FORMAT_UNKNOWN:
         case AUDIO_FORMAT_MOD:
@@ -2459,7 +2478,7 @@ void Player_setSampleRate(int sample_rate) {
 // Load file using streaming playback (decode on-the-fly)
 static int load_streaming(const char* filepath) {
     // Open decoder
-    if (stream_decoder_open(&player.stream_decoder, filepath) != 0) {
+    if (stream_decoder_open(&player.stream_decoder, filepath, false) != 0) {
         return -1;
     }
 
@@ -2514,20 +2533,43 @@ static int load_streaming(const char* filepath) {
     return 0;
 }
 
-// Use the filename without its extension as the title, when no tag gave one
-static void set_title_from_filename(const char* filepath) {
-    pthread_mutex_lock(&player.mutex);
+// Use a UTF-8-safe basename, with only the final extension removed.
+static void set_title_from_filename(TrackInfo* info, const char* filepath) {
+    if (info->title[0] != '\0') return;
+    const char* filename = strrchr(filepath, '/');
+    filename = filename ? filename + 1 : filepath;
+    const char* ext = strrchr(filename, '.');
+    size_t length = ext && ext != filename ? (size_t)(ext - filename) : strlen(filename);
+    UTF8_fromUnknown(info->title, sizeof(info->title), (const uint8_t*)filename, length);
+}
 
-    if (player.track_info.title[0] == '\0') {
-        const char* filename = strrchr(filepath, '/');
-        if (filename) filename++; else filename = filepath;
-        strncpy(player.track_info.title, filename, sizeof(player.track_info.title) - 1);
-
-        char* ext = strrchr(player.track_info.title, '.');
-        if (ext) *ext = '\0';
+bool Player_probeFile(const char* filepath, TrackInfo* info) {
+    StreamDecoder decoder;
+    memset(info, 0, sizeof(*info));
+    if (stream_decoder_open(&decoder, filepath, true) != 0) return false;
+    if (decoder.source_sample_rate <= 0 || decoder.source_channels <= 0) {
+        stream_decoder_close(&decoder);
+        return false;
     }
+    if (decoder.total_frames > 0) {
+        double ms = 1000.0 * decoder.total_frames / decoder.source_sample_rate;
+        info->duration_ms = ms >= INT_MAX ? INT_MAX : (int)ms;
+    }
+    AudioFormat format = decoder.format;
+    stream_decoder_close(&decoder);
+    TrackTags tags = { .info = info, .art = NULL, .lyrics = NULL,
+                       .read_art = false, .read_lyrics = false };
+    parse_metadata(&tags, format, filepath);
+    set_title_from_filename(info, filepath);
+    return true;
+}
 
-    pthread_mutex_unlock(&player.mutex);
+SDL_Surface* Player_readEmbeddedArt(const char* filepath) {
+    TrackInfo unused = {0};
+    TrackTags tags = { .info = &unused, .art = NULL, .lyrics = NULL,
+                       .read_art = true, .read_lyrics = false };
+    parse_metadata(&tags, Player_detectFormat(filepath), filepath);
+    return tags.art;
 }
 
 int Player_load(const char* filepath) {
@@ -2556,8 +2598,12 @@ int Player_load(const char* filepath) {
         format == AUDIO_FORMAT_FLAC || format == AUDIO_FORMAT_OGG ||
         format == AUDIO_FORMAT_M4A || format == AUDIO_FORMAT_AAC ||
         format == AUDIO_FORMAT_OPUS) {
-        parse_metadata(format, filepath);
-        set_title_from_filename(filepath);
+        TrackTags tags = { .info = &player.track_info, .art = NULL, .lyrics = NULL,
+                           .read_art = true, .read_lyrics = true };
+        parse_metadata(&tags, format, filepath);
+        player.album_art = tags.art;
+        player.lyrics = tags.lyrics;
+        set_title_from_filename(&player.track_info, filepath);
         result = load_streaming(filepath);
 
         // Album art fetch moved to module_player.c (after Player_play)

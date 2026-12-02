@@ -7,6 +7,8 @@ extern "C" {
 
 #include <stdbool.h>
 
+struct SDL_Surface;
+
 // External control channel. It reads button commands from a file, a FIFO, a
 // file descriptor or stdin, and it writes one reply for each command line.
 // The channel stays closed until --test-control gives a value.
@@ -30,11 +32,18 @@ void TestControl_tick(void);
 
 void TestControl_quit(void);
 
+// A mode that draws directly to one SDL surface can expose it to screenshots
+// without creating the upstream layer compositor.
+void TestControl_setDirectSurface(struct SDL_Surface* screen);
+void TestControl_setDirectScanPending(bool pending);
+
 #else
 
 static inline bool TestControl_init(const char* value) { (void)value; return false; }
 static inline void TestControl_tick(void) {}
 static inline void TestControl_quit(void) {}
+static inline void TestControl_setDirectSurface(struct SDL_Surface* screen) { (void)screen; }
+static inline void TestControl_setDirectScanPending(bool pending) { (void)pending; }
 
 #endif
 

@@ -830,17 +830,14 @@ ModuleExitReason PlayerModule_runWithPlaylist(DisplayContext* display,
     resume_playlist_id = playlist_id;
     ScreenTitle_start(true);
 
-    // Set up the playlist context
+    // The flat track list can be longer than a legacy playlist. Allocate
+    // exactly the queue size so selections after track 500 still play.
     Playlist_free(&playlist);
-    Playlist_init(&playlist);
+    playlist.tracks = (PlaylistTrack*)calloc((size_t)track_count, sizeof(*playlist.tracks));
     if (!playlist.tracks) return MODULE_EXIT_TO_MENU;
-    int loaded_track_count = track_count < PLAYLIST_MAX_TRACKS
-        ? track_count
-        : PLAYLIST_MAX_TRACKS;
-    for (int i = 0; i < loaded_track_count; i++) {
-        playlist.tracks[i] = tracks[i];
-    }
-    playlist.track_count = loaded_track_count;
+    memcpy(playlist.tracks, tracks, (size_t)track_count * sizeof(*tracks));
+    playlist.track_count = track_count;
+    int loaded_track_count = track_count;
     playlist.current_index = start_index >= 0 && start_index < loaded_track_count
         ? start_index
         : 0;

@@ -11,6 +11,7 @@ request is merged and the pin moves to a revision that contains it.
 
 | Patch | Upstream |
 |---|---|
+| `0001-stock-minui-zero-ui.patch` | Pak-only compatibility for the stock MinUI Zero atlas, font and palette. Inactive outside Zero mode. |
 
 Refresh a patch from its upstream pull request. For example:
 

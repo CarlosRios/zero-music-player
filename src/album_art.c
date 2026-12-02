@@ -53,15 +53,17 @@ static unsigned int simple_hash(const char* str) {
 
 // Get album art cache directory path (on SD card)
 static void get_cache_dir(char* path, int path_size) {
-    snprintf(path, path_size, "%s", ALBUMART_CACHE_DIR);
+    const char* state = getenv("ZERO_MUSIC_STATE_PATH");
+    if (state) snprintf(path, path_size, "%s/albumart", state);
+    else snprintf(path, path_size, "%s", ALBUMART_CACHE_DIR);
 }
 
 // Ensure cache directory exists
 static void ensure_cache_dir(void) {
-    // Create .cache directory on SD card
-    mkdir(CACHE_PARENT_DIR, 0755);
-    // Create albumart cache directory
-    mkdir(ALBUMART_CACHE_DIR, 0755);
+    if (!getenv("ZERO_MUSIC_STATE_PATH")) mkdir(CACHE_PARENT_DIR, 0755);
+    char dir[512];
+    get_cache_dir(dir, sizeof(dir));
+    mkdir(dir, 0755);
 }
 
 // Get cache file path for artist+title

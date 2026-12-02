@@ -84,6 +84,7 @@ TESTS   += $(BIN)/test_resume
 TESTS   += $(BIN)/test_filedb
 TESTS   += $(BIN)/test_playlist
 TESTS   += $(BIN)/test_input_events
+TESTS   += $(BIN)/test_zero_track_index
 
 # ui_utils.c draws, thus it includes the platform and this target cannot follow
 # the rule above. The test compiles ui_utils.c itself, thus it always runs the
@@ -430,3 +431,7 @@ $(BIN)/test_selfupdate_install: test_selfupdate_install.c $(SRC)/selfupdate_inst
 	  -DMUSIC_PATH='"$(TEST_TEMP_DIR)/selfupdate-install-music"' \
 	  -DFILE_UTILS_TEMP_DIR='"$(TEST_TEMP_DIR)"' \
 	  -o $@ test_selfupdate_install.c $(SRC)/selfupdate_install.c $(SRC)/file_utils.c -lzip
+
+$(BIN)/test_zero_track_index: test_zero_track_index.cpp $(SRC)/zero_track_index.cpp $(SRC)/zero_track_index.hpp $(SRC)/player.h
+	@mkdir -p $(BIN)
+	$(CXX) $(CXXFLAGS) $(INC) test_zero_track_index.cpp $(SRC)/zero_track_index.cpp -lsqlite3 -o $@

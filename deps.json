@@ -4,7 +4,8 @@
       "name": "nextui",
       "path": "NextUI",
       "git_url": "https://github.com/LoveRetro/NextUI.git",
-      "ref": "v6.15.0"
+      "ref": "v6.15.0",
+      "patches": "deps/patches/nextui"
     },
     {
       "name": "nextui-my355",

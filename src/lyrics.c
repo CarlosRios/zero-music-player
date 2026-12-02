@@ -40,10 +40,18 @@ static unsigned int simple_hash(const char* str) {
     return hash;
 }
 
+static void get_cache_dir(char* out, size_t size) {
+    const char* state = getenv("ZERO_MUSIC_STATE_PATH");
+    if (state) snprintf(out, size, "%s/lyrics", state);
+    else snprintf(out, size, "%s", LYRICS_CACHE_DIR);
+}
+
 // Ensure cache directory exists
 static void ensure_cache_dir(void) {
-    mkdir(CACHE_PARENT_DIR, 0755);
-    mkdir(LYRICS_CACHE_DIR, 0755);
+    if (!getenv("ZERO_MUSIC_STATE_PATH")) mkdir(CACHE_PARENT_DIR, 0755);
+    char dir[512];
+    get_cache_dir(dir, sizeof(dir));
+    mkdir(dir, 0755);
 }
 
 // Get cache file path for artist+title
@@ -51,7 +59,9 @@ static void get_cache_filepath(const char* artist, const char* title, char* path
     char combined[512];
     snprintf(combined, sizeof(combined), "%s - %s", artist ? artist : "", title ? title : "");
     unsigned int hash = simple_hash(combined);
-    snprintf(path, path_size, "%s/%08x.lrc", LYRICS_CACHE_DIR, hash);
+    char dir[512];
+    get_cache_dir(dir, sizeof(dir));
+    snprintf(path, path_size, "%s/%08x.lrc", dir, hash);
 }
 
 // URL encode a string for use in query parameters

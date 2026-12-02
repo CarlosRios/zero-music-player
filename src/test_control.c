@@ -662,6 +662,17 @@ static void button_up(int btn) {
     pad.is_pressed &= ~btn;
 }
 
+static SDL_Surface* direct_surface;
+static bool direct_scan_pending;
+
+void TestControl_setDirectSurface(SDL_Surface* screen) {
+    direct_surface = screen;
+}
+
+void TestControl_setDirectScanPending(bool pending) {
+    direct_scan_pending = pending;
+}
+
 // Writes the screen to a PNG. The composition of the platform holds the layers
 // and the background, thus it is the first choice.
 //
@@ -670,6 +681,11 @@ static void button_up(int btn) {
 // alone is transparent. The fallback puts the surface on the background color
 // of the theme, and the layers are absent from the image.
 static void take_screenshot(const Action* a) {
+    if (direct_surface) {
+        if (IMG_SavePNG(direct_surface, a->data.path) != 0)
+            reply("err %d cannot write %s: %s", a->line, a->data.path, IMG_GetError());
+        return;
+    }
     SDL_Surface* screen = DisplayHelper_getSurface(DisplayHelper_current());
     if (!screen) {
         reply("err %d no screen to save", a->line);
@@ -724,7 +740,7 @@ static bool run_due_actions(uint32_t now) {
                 if (!Db_execute(a->data.sql)) reply("err %d SQL failed", a->line);
                 break;
             case ACT_WAIT_SCAN:
-                if (!FileDb_isIdle()) {
+                if (direct_surface ? direct_scan_pending : !FileDb_isIdle()) {
                     if (!wait_scan_active) {
                         wait_scan_active = true;
                         wait_scan_started = now;

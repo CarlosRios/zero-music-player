@@ -361,7 +361,7 @@ int mp4_h26x_write_nal(mp4_h26x_writer_t *h, const unsigned char *nal, int lengt
 *   It is guaranteed that function will read/seek sequentially,
 *   and will never jump back.
 */
-int MP4D_open(MP4D_demux_t *mp4, int (*read_callback)(int64_t offset, void *buffer, size_t size, void *token), void *token, int64_t file_size);
+int MP4D_open(MP4D_demux_t *mp4, int (*read_callback)(int64_t offset, void *buffer, size_t size, void *token), void *token, int64_t file_size, int load_cover);
 
 /**
 *   Return position and size for given sample from given track. The 'sample' is a
@@ -2552,7 +2552,7 @@ static void my_fseek(MP4D_demux_t *mp4, boxsize_t pos, int *eof_flag)
 
 typedef enum { BOX_ATOM, BOX_OD } boxtype_t;
 
-int MP4D_open(MP4D_demux_t *mp4, int (*read_callback)(int64_t offset, void *buffer, size_t size, void *token), void *token, int64_t file_size)
+int MP4D_open(MP4D_demux_t *mp4, int (*read_callback)(int64_t offset, void *buffer, size_t size, void *token), void *token, int64_t file_size, int load_cover)
 {
     // box stack size
     int depth = 0;
@@ -2979,7 +2979,7 @@ broken_android_meta_hack:
         case BOX_covr:
             // Cover art: skip 'data' atom header (16 bytes) then read image data
             // Structure: size(4) + 'data'(4) + type(4) + reserved(4) + image_data
-            if (payload_bytes > 16 && !mp4->tag.cover)
+            if (load_cover && payload_bytes > 16 && payload_bytes <= 16 * 1024 * 1024 && !mp4->tag.cover)
             {
                 SKIP(16);  // Skip data atom header
                 payload_bytes -= 16;

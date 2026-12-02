@@ -45,6 +45,7 @@ extern "C" {
 #include "db.h"
 #include "test_control.h"
 #include "filedb.h"
+#include "zero_main.hpp"
 
 // Global quit flag
 static bool quit = false;
@@ -84,6 +85,7 @@ static void print_usage(const char* program) {
         "                               as in fd:3,fd:3. The form\n"
         "                               --test-control=<in> is also accepted.\n");
 #endif
+    printf("  --minui-zero                 Open the MinUI Zero H700 track list.\n");
     printf("  -h, --help                   Give this text and stop.\n");
 #ifdef TEST_CONTROL
     printf(
@@ -104,10 +106,18 @@ static void print_usage(const char* program) {
 int main(int argc, char* argv[]) {
     Debug_init();
 
+    bool minuiZero = false;
+    bool showTracks = false;
+
     // Read the options before anything else, so --help gives its text without a
     // display, and an option that is not correct stops the app at once.
     for (int i = 1; i < argc; i++) {
         const char* arg = argv[i];
+
+        if (strcmp(arg, "--minui-zero") == 0) {
+            minuiZero = true;
+            continue;
+        }
 
         if (strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0) {
             print_usage(argv[0]);
@@ -131,6 +141,8 @@ int main(int argc, char* argv[]) {
         LOG_error("unknown option '%s', use --help for the options\n", arg);
         return EXIT_FAILURE;
     }
+
+    if (minuiZero && !Zero_configure()) return EXIT_FAILURE;
 
     SDL_Surface* const screen = GFX_init(MODE_MAIN);
     Theme_init(screen);
@@ -221,9 +233,19 @@ int main(int argc, char* argv[]) {
     Downloader_init();
 
     // Main application loop
+    showTracks = minuiZero;
     while (!quit && !ModuleCommon_stopSignalled()) {
         Toast_screenChanged();
-        MenuSelection selection = MenuModule_run(display);
+        if (showTracks) {
+            if (Zero_runTrackList(display) == MODULE_EXIT_QUIT) break;
+            showTracks = false;
+            continue;
+        }
+        MenuSelection selection = MenuModule_run(display, minuiZero);
+        if (selection == MENU_TRACKS) {
+            showTracks = true;
+            continue;
+        }
 
         if (selection == MENU_QUIT) {
             quit = true;
@@ -271,6 +293,7 @@ int main(int argc, char* argv[]) {
                 reason = SettingsModule_run(display);
                 break;
 
+            case MENU_TRACKS:
             case MENU_NONE:
             case MENU_QUIT:
                 break;

@@ -74,7 +74,8 @@ static AppFonts app_font = {0};
 // it returns an array of the settings struct, and CFG_setFontFile() goes back to
 // the default where the file that the user selected is not there.
 static void resolve_font_path(void) {
-    snprintf(font_path, sizeof(font_path), "%s/%s", RES_PATH, CFG_getFontFile());
+    const char* zero = getenv("ZERO_MUSIC_RES_PATH");
+    snprintf(font_path, sizeof(font_path), "%s/%s", zero ? zero : RES_PATH, CFG_getFontFile());
 }
 
 // Open the font of the system at one size, in the style that the user

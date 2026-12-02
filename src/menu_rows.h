@@ -15,6 +15,7 @@ extern "C" {
 
 // A menu row, or the outcome of running the menu. Returned by MenuModule_run().
 typedef enum {
+    MENU_TRACKS      = -2,  // Back to the MinUI Zero track-list home
     MENU_NONE        = -1,  // no such row; never an outcome
 
     // Resume and Now Playing are the same row in two states: at most one is on

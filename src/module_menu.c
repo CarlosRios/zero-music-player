@@ -42,7 +42,7 @@ static MenuSelection menu_playing_item(void) {
     return MENU_NONE;
 }
 
-MenuSelection MenuModule_run(DisplayContext* display) {
+MenuSelection MenuModule_run(DisplayContext* display, bool track_list_home) {
     ListNav nav = {
         .selected = 0,
         .scroll = 0,
@@ -132,6 +132,10 @@ MenuSelection MenuModule_run(DisplayContext* display) {
                 last_selection = MenuRows_selectionAt(&rows, 0);
                 dirty = 1;
             }
+        }
+        else if (track_list_home && (PAD_justPressed(BTN_B) || PAD_justPressed(BTN_MENU))) {
+            UiLayer_clear(UI_LAYER_ANIMATION);
+            return MENU_TRACKS;
         }
         else if (PAD_justPressed(BTN_B)) {
             if (Toast_isShowing(exit_prompt)) {

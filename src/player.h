@@ -131,6 +131,11 @@ void Player_quit(void);
 // Load a file (does not start playing)
 int Player_load(const char* filepath);
 
+// Library operations are independent of the active decoder. A probe never
+// decodes artwork or lyrics. A successful art read returns an owned surface.
+bool Player_probeFile(const char* filepath, TrackInfo* info);
+SDL_Surface* Player_readEmbeddedArt(const char* filepath);
+
 // Start/resume playback
 int Player_play(void);
 

@@ -1,0 +1,117 @@
+--- a/workspace/all/common/api.c
++++ b/workspace/all/common/api.c
+@@ -400,7 +400,8 @@
+ 	THEME_COLOR5 = mapUint(CFG_getColor(COLOR_LIST_TEXT_SELECTED));
+ 	THEME_COLOR6 = mapUint(CFG_getColor(COLOR_HINT));
+ 	THEME_COLOR7 = mapUint(CFG_getColor(COLOR_BACKGROUND));
+-	ALT_BUTTON_TEXT_COLOR = uintToColour(CFG_getColor(COLOR_ACCENT2));
++	ALT_BUTTON_TEXT_COLOR = getenv("ZERO_MUSIC_RES_PATH")
++		? COLOR_BUTTON_TEXT : uintToColour(CFG_getColor(COLOR_ACCENT2));
+ 
+ 	return 0;
+ }
+@@ -514,8 +515,24 @@
+ 	asset_rects[ASSET_AUDIO] = (SDL_Rect){SCALE4(79, 104, 12, 12)};
+ 	asset_rects[ASSET_CONTROLLER] = (SDL_Rect){SCALE4(92, 104, 12, 12)};
+ 
++	const char* zero_res = getenv("ZERO_MUSIC_RES_PATH");
++	if (zero_res) {
++		// MinUI Zero v1.10.1 uses the original atlas coordinates.
++		asset_rects[ASSET_BAR_BG] = (SDL_Rect){SCALE4(15, 55, 4, 4)};
++		asset_rects[ASSET_BAR_BG_MENU] = (SDL_Rect){SCALE4(85, 56, 4, 4)};
++		asset_rects[ASSET_BRIGHTNESS] = (SDL_Rect){SCALE4(23, 33, 19, 19)};
++		asset_rects[ASSET_VOLUME_MUTE] = (SDL_Rect){SCALE4(44, 33, 10, 16)};
++		asset_rects[ASSET_VOLUME] = (SDL_Rect){SCALE4(44, 33, 18, 16)};
++		asset_rects[ASSET_WIFI] = (SDL_Rect){SCALE4(95, 39, 14, 10)};
++		asset_rects[ASSET_WIFI_MED] = asset_rects[ASSET_WIFI];
++		asset_rects[ASSET_WIFI_LOW] = asset_rects[ASSET_WIFI];
++		asset_rects[ASSET_WIFI_OFF] = (SDL_Rect){0};
++		asset_rects[ASSET_COLORTEMP] = asset_rects[ASSET_BRIGHTNESS];
++	}
++
+ 	char asset_path[MAX_PATH];
+-	sprintf(asset_path, RES_PATH "/assets@%ix.png", FIXED_SCALE);
++	if (zero_res) snprintf(asset_path, sizeof(asset_path), "%s/assets@2x.png", zero_res);
++	else sprintf(asset_path, RES_PATH "/assets@%ix.png", FIXED_SCALE);
+ 	if (!exists(asset_path))
+ 		LOG_info("missing assets, you're about to segfault dummy!\n");
+ 	gfx.assets = IMG_Load(asset_path);
+@@ -564,9 +581,9 @@
+ 
+ 	char input_path[MAX_PATH];
+ 	sprintf(input_path, RES_PATH "/inputs@%ix.png", FIXED_SCALE);
+-	if (!exists(input_path))
++	if (!zero_res && !exists(input_path))
+ 		LOG_info("missing inputs, you're about to segfault dummy!\n");
+-	gfx.inputs = IMG_Load(input_path);
++	if (!zero_res) gfx.inputs = IMG_Load(input_path);
+ 
+ 	PLAT_clearAll();
+ 
+@@ -1974,6 +1991,7 @@
+ 
+ void GFX_blitInputAssetColor(int input, SDL_Rect* src_rect, SDL_Surface* dst, SDL_Rect* dst_rect, uint32_t asset_color)
+ {
++	if (!gfx.inputs) return;
+ 	SDL_Rect *rect = &input_rects[input];
+ 	SDL_Rect adj_rect = {
+ 		.x = rect->x,
+@@ -2387,7 +2405,10 @@
+ 			ox = dst->w - SCALE1(PADDING) - ow;
+ 			oy = SCALE1(PADDING);
+ 
+-			GFX_blitPillColor(ASSET_WHITE_PILL, dst, &(SDL_Rect){ox, oy, ow, SCALE1(PILL_SIZE)}, THEME_COLOR2, RGB_WHITE);
++			if (getenv("ZERO_MUSIC_RES_PATH"))
++		GFX_blitPill(ASSET_DARK_GRAY_PILL, dst, &(SDL_Rect){ox, oy, ow, SCALE1(PILL_SIZE)});
++	else
++		GFX_blitPillColor(ASSET_WHITE_PILL, dst, &(SDL_Rect){ox, oy, ow, SCALE1(PILL_SIZE)}, THEME_COLOR2, RGB_WHITE);
+ 
+ 			int battery_x = ox + (SCALE1(PILL_SIZE) - (battery_rect.w + FIXED_SCALE)) / 2;
+ 			int battery_y = oy + (SCALE1(PILL_SIZE) - battery_rect.h) / 2;
+--- a/workspace/all/common/config.c
++++ b/workspace/all/common/config.c
+@@ -145,6 +145,20 @@
+     CFG_defaults(&settings);
+     settings.onFontChange = cb;
+     settings.onColorSet = ccb;
++    if (getenv("ZERO_MUSIC_RES_PATH")) {
++        // This is the Pak's stock MinUI palette, not a change to global settings.
++        settings.fontStyle = 1;
++        settings.inputPromptStyle = INPUT_STYLE_TEXT;
++        CFG_setColor(COLOR_MAIN,          0xffffffff);
++        CFG_setColor(COLOR_ACCENT,        0x262626ff);
++        CFG_setColor(COLOR_ACCENT2,       0x666666ff);
++        CFG_setColor(COLOR_LIST_TEXT,     0xffffffff);
++        CFG_setColor(COLOR_LIST_TEXT_SELECTED, 0x000000ff);
++        CFG_setColor(COLOR_HINT,          0xffffffff);
++        CFG_setColor(COLOR_BACKGROUND,    0x000000ff);
++        CFG_setFontFile("BPreplayBold-unhinted.otf");
++        return;
++    }
+     bool fontLoaded = false;
+ 
+     char settingsPath[MAX_PATH];
+@@ -555,6 +569,15 @@
+     } else {
+         strncpy(settings.fontFile, filename, sizeof(settings.fontFile) - 1);
+         settings.fontFile[sizeof(settings.fontFile) - 1] = '\0';
++    }
++
++    const char* zero_res = getenv("ZERO_MUSIC_RES_PATH");
++    if (zero_res) {
++        char path[512];
++        snprintf(settings.fontFile, sizeof(settings.fontFile), "%s", "BPreplayBold-unhinted.otf");
++        snprintf(path, sizeof(path), "%s/%s", zero_res, settings.fontFile);
++        if (settings.onFontChange) settings.onFontChange(path);
++        return;
+     }
+ 
+     // resolve full path: all fonts live in RES_PATH
+@@ -1600,6 +1623,7 @@
+ 
+ void CFG_sync(void)
+ {
++    if (getenv("ZERO_MUSIC_RES_PATH")) return;
+     // write to file
+     char settingsPath[MAX_PATH];
+     const char *shared_userdata = getenv("SHARED_USERDATA_PATH");

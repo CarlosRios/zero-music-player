@@ -72,19 +72,26 @@ bool mkdir_p(const char* path) {
 }
 
 const char* get_music_path(void) {
-    return MUSIC_PATH;
+    const char* root = getenv("ZERO_MUSIC_ROOT");
+    return root && *root ? root : MUSIC_PATH;
+}
+
+static const char* userdata_root(void) {
+    const char* root = getenv("ZERO_MUSIC_STATE_PATH");
+    return root && *root ? root : USERDATA_DIR;
 }
 
 bool get_music_abspath(const char* rel, char* out, size_t out_size) {
     int length = rel && rel[0]
-        ? snprintf(out, out_size, "%s/%s", MUSIC_PATH, rel)
-        : snprintf(out, out_size, "%s", MUSIC_PATH);
+        ? snprintf(out, out_size, "%s/%s", get_music_path(), rel)
+        : snprintf(out, out_size, "%s", get_music_path());
     return length >= 0 && (size_t)length < out_size;
 }
 
 bool get_music_relpath(const char* path, char* out, size_t out_size) {
-    size_t root_length = strlen(MUSIC_PATH);
-    if (strncmp(path, MUSIC_PATH, root_length) != 0 ||
+    const char* root = get_music_path();
+    size_t root_length = strlen(root);
+    if (strncmp(path, root, root_length) != 0 ||
         (path[root_length] != '/' && path[root_length] != '\0')) {
         return false;
     }
@@ -104,14 +111,14 @@ int userdata_snpath(const char* rel, char* out, size_t out_size) {
     if (!rel || (!out && out_size > 0)) return -1;
 
     return rel[0]
-        ? snprintf(out, out_size, "%s/%s", USERDATA_DIR, rel)
-        : snprintf(out, out_size, "%s", USERDATA_DIR);
+        ? snprintf(out, out_size, "%s/%s", userdata_root(), rel)
+        : snprintf(out, out_size, "%s", userdata_root());
 }
 
 char* userdata_path(const char* rel) {
     if (!rel) return NULL;
 
-    size_t size = strlen(USERDATA_DIR) + (rel[0] ? strlen(rel) + 2 : 1);
+    size_t size = strlen(userdata_root()) + (rel[0] ? strlen(rel) + 2 : 1);
     char* path = (char*)malloc(size);
     if (!path) return NULL;
 

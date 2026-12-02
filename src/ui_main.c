@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -104,7 +105,7 @@ void render_menu(SDL_Surface* screen, int show_setting, int menu_selected,
         .title = "Music Player",
         .items = items,
         .item_count = rows->count,
-        .btn_b_label = "EXIT",
+        .btn_b_label = getenv("ZERO_MUSIC_RES_PATH") ? "TRACKS" : "EXIT",
         .get_label = main_menu_get_label,
         .render_badge = NULL,
         .get_icon = NULL,
