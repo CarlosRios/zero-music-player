@@ -3,8 +3,9 @@
 
 #include "display_helper.h"
 #include "module_common.h"
+#include "zero_track_index.hpp"
 
 bool Zero_configure();
-ModuleExitReason Zero_runTrackList(DisplayContext* display);
+ModuleExitReason Zero_runCatalog(DisplayContext* display, Zero::View view);
 
 #endif

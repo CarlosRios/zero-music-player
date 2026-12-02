@@ -1,5 +1,6 @@
 #include "zero_track_index.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -29,7 +30,34 @@ bool Player_probeFile(const char* file, TrackInfo* info) {
     return true;
 }
 
+static void testGroups() {
+    auto tagged = [](const char* path, const char* title, const char* artist, const char* album) {
+        Zero::Track track{path};
+        snprintf(track.info.title, sizeof(track.info.title), "%s", title);
+        snprintf(track.info.artist, sizeof(track.info.artist), "%s", artist);
+        snprintf(track.info.album, sizeof(track.info.album), "%s", album);
+        return track;
+    };
+    const std::vector<Zero::Track> tracks{
+        tagged("/Music/Act/Collection/Disc 2/02.wav", "Alpha", "Band", "Collection"),
+        tagged("/Music/Act/Collection/CD 1/01.wav", "Beta", "band", "collection"),
+        tagged("/Music/Other/Collection/01.wav", "Gamma", "Solo", "Collection"),
+        tagged("/Music/Untitled Album/03.wav", "Zeta", "", ""),
+    };
+    auto albums = Zero::groupTracks(tracks, Zero::View::Albums);
+    assert(albums.size() == 3);
+    auto disc = std::find_if(albums.begin(), albums.end(), [](auto& row) { return row.tracks.size() == 2; });
+    assert(disc != albums.end() && disc->name == "Collection" && disc->artist == "Band");
+    assert((disc->tracks == std::vector<size_t>{1, 0})); // disc and filename order
+    assert(albums.back().name == "Untitled Album");
+    auto artists = Zero::groupTracks(tracks, Zero::View::Artists);
+    assert(artists.size() == 3 && artists[0].name == "Band");
+    assert((artists[0].tracks == std::vector<size_t>{0, 1})); // title order
+    assert(artists.back().name == "Unknown Artist");
+}
+
 int main() {
+    testGroups();
     char temp[] = "/tmp/zero-track-index-XXXXXX";
     assert(mkdtemp(temp));
     fs::path base(temp), music = base / "Music", nested = music / "a" / "b";

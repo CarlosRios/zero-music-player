@@ -10,6 +10,8 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <numeric>
+#include <span>
 #include <string>
 #include <sqlite3.h>
 #include <thread>
@@ -29,7 +31,6 @@ extern "C" {
 #include "module_common.h"
 #include "module_player.h"
 #include "test_control.h"
-#include "zero_track_index.hpp"
 
 namespace {
 
@@ -132,18 +133,19 @@ public:
         worker.join();
     }
 
-    void show(const std::vector<Track>& library, size_t top, size_t end, size_t playing) {
+    void show(const std::vector<Track>& library, std::span<const size_t> visible, size_t playing) {
         std::lock_guard lock(mutex);
         tracks = &library;
         std::erase_if(entries, [&](const auto& entry) {
-            return (entry.track < top || entry.track >= end) && entry.track != playing;
+            return std::find(visible.begin(), visible.end(), entry.track) == visible.end() &&
+                   entry.track != playing;
         });
         auto add = [&](size_t track) {
             if (std::none_of(entries.begin(), entries.end(), [&](const auto& entry) {
                 return entry.track == track;
             })) entries.push_back(Entry{track});
         };
-        for (size_t i = top; i < end; ++i) add(i);
+        for (size_t track : visible) add(track);
         // The compact Now Playing preview is itself visible even when the track row isn't.
         if (playing != NoTrack) add(playing);
         work.notify_one();
@@ -274,41 +276,63 @@ public:
         return true;
     }
 
-    void draw(const Zero::TrackIndex& index, size_t selected, size_t top, size_t playing,
-              VisibleCovers& covers, bool indexing, size_t found, bool failed, bool volumeVisible,
-              int volume, PlayerState state, int position, int duration) const {
+    void draw(const Zero::TrackIndex& index, std::span<const size_t> songs,
+              const std::vector<Zero::Group>* groups, bool albumGroups, const char* title,
+              size_t selected, size_t top, size_t playing, VisibleCovers& covers, bool indexing,
+              size_t found, bool failed, bool volumeVisible, int volume, PlayerState state,
+              int position, int duration) const {
         fill({0, 0, Width, Height}, Black);
-        text("Zero Music Player", Large, White, {Padding, 5, 370, 43});
+        text(title, Large, White, {Padding, 5, 370, 43});
         const auto& list = index.tracks;
+        const size_t total = groups ? groups->size() : songs.size();
         char count[64];
         if (indexing) snprintf(count, sizeof(count), "%zu found", found);
-        else if (list.size() > Rows)
-            snprintf(count, sizeof(count), "%zu / %zu", selected + 1, list.size());
-        else snprintf(count, sizeof(count), "%zu %s", list.size(), list.size() == 1 ? "track" : "tracks");
+        else if (total > Rows)
+            snprintf(count, sizeof(count), "%zu / %zu", selected + 1, total);
+        else {
+            const char* unit = groups ? (albumGroups ? (total == 1 ? "album" : "albums")
+                                                   : (total == 1 ? "artist" : "artists"))
+                                       : (total == 1 ? "song" : "songs");
+            snprintf(count, sizeof(count), "%zu %s", total, unit);
+        }
         text(count, Small, Gray, {400, 5, 220, 43}, 2);
 
-        if (indexing || list.empty()) {
+        if (indexing || total == 0) {
             text(indexing ? "Indexing Music..." : (index.incomplete ? "Could not read Music/" : "No playable tracks"),
                  Large, White, {Padding, 145, 600, 41}, 1);
             if (!indexing && !index.incomplete)
                 text("Add music to Music/ on your SD card", Small, Gray, {Padding, 191, 600, 38}, 1);
         }
 
-        for (size_t i = top; i < list.size() && i < top + Rows; ++i) {
-            int y = RowTop + static_cast<int>(i - top) * RowHeight;
-            bool focus = i == selected;
+        for (size_t row = top; row < total && row < top + Rows; ++row) {
+            int y = RowTop + static_cast<int>(row - top) * RowHeight;
+            bool focus = row == selected;
             if (focus) pill(WhitePill, Padding, y, Width - 2 * Padding);
-            const TrackInfo& info = list[i].info;
             const SDL_Color primary = focus ? Black : White;
             const SDL_Color secondary = focus ? DarkText : Gray;
-            covers.draw(i, screen, {Padding + 22, y + 9, CoverSize, CoverSize});
-            text(info.title, Medium, primary, {98, y + (info.artist[0] ? 2 : 0), 394, info.artist[0] ? 31 : 60});
-            text(info.artist, Tiny, secondary, {98, y + 30, 394, 24});
-            if (info.duration_ms > 0)
-                text(time(info.duration_ms).c_str(), Tiny, secondary, {496, y, 102, 60}, 2);
+            if (groups) {
+                const auto& group = (*groups)[row];
+                if (albumGroups)
+                    covers.draw(group.tracks.front(), screen, {Padding + 22, y + 9, CoverSize, CoverSize});
+                const int x = albumGroups ? 98 : Padding + 24;
+                bool hasArtist = !group.artist.empty();
+                text(group.name.c_str(), Medium, primary, {x, y + (hasArtist ? 2 : 0), 468 - x, hasArtist ? 31 : 60});
+                text(group.artist.c_str(), Tiny, secondary, {x, y + 30, 468 - x, 24});
+                char size[40];
+                snprintf(size, sizeof(size), "%zu %s", group.tracks.size(), group.tracks.size() == 1 ? "song" : "songs");
+                text(size, Tiny, secondary, {468, y, 130, 60}, 2);
+            } else {
+                size_t track = songs[row];
+                const TrackInfo& info = list[track].info;
+                covers.draw(track, screen, {Padding + 22, y + 9, CoverSize, CoverSize});
+                text(info.title, Medium, primary, {98, y + (info.artist[0] ? 2 : 0), 394, info.artist[0] ? 31 : 60});
+                text(info.artist, Tiny, secondary, {98, y + 30, 394, 24});
+                if (info.duration_ms > 0)
+                    text(time(info.duration_ms).c_str(), Tiny, secondary, {496, y, 102, 60}, 2);
+            }
         }
         if (top > 0) sprite(UpArrow, (Width - UpArrow.w) / 2, RowTop - 8);
-        if (top + Rows < list.size()) sprite(DownArrow, (Width - DownArrow.w) / 2, NowTop - 10);
+        if (top + Rows < total) sprite(DownArrow, (Width - DownArrow.w) / 2, NowTop - 10);
 
         fill({Padding, NowTop, Width - 2 * Padding, 2}, Dark);
         if (playing != NoTrack) {
@@ -328,10 +352,13 @@ public:
             text(failed ? "COULD NOT PLAY TRACK" : "NOT PLAYING", Tiny, Gray, {Padding, NowTop + 4, 540, NowHeight});
         }
 
-        hints(false, "B", "EXIT", "Y", "MENU");
-        if (!list.empty()) {
-            if (playing != NoTrack) hints(true, "X", "PLAYER", "A", "PLAY");
-            else hints(true, "A", "PLAY");
+        hints(false, "B", "BACK");
+        if (total) {
+            const char* action = groups ? "OPEN" : "PLAY";
+            if (playing != NoTrack) hints(true, "X", "PLAYER", "A", action);
+            else hints(true, "A", action);
+        } else if (playing != NoTrack) {
+            hints(true, "X", "PLAYER");
         }
         if (volumeVisible) {
             // Neutral codec feedback, using the stock volume icon rather than a NextUI overlay.
@@ -345,9 +372,10 @@ public:
     }
 };
 
-// Enter the existing full player on this album-independent queue. A real
+// Enter the existing full player on the displayed song queue. A real
 // database id is used when the legacy Files/Playlists scanner already knows it.
-ModuleExitReason openPlayback(DisplayContext* display, const std::vector<Track>& library, size_t selected) {
+ModuleExitReason openPlayback(DisplayContext* display, const std::vector<Track>& library,
+                              std::span<const size_t> songs, size_t selected) {
     const auto& song = library[selected];
     if (Background_getActive() == BG_MUSIC && PlayerModule_isActive() &&
         song.path == Player_getCurrentFile()) {
@@ -355,9 +383,9 @@ ModuleExitReason openPlayback(DisplayContext* display, const std::vector<Track>&
     }
 
     std::vector<PlaylistTrack> queue;
-    queue.reserve(library.size());
+    queue.reserve(songs.size());
     size_t queueIndex = 0;
-    for (size_t i = 0; i < library.size(); ++i) {
+    for (size_t i : songs) {
         const auto& entry = library[i];
         PlaylistTrack track{};
         if (entry.path.size() >= sizeof(track.path)) {
@@ -430,26 +458,32 @@ bool Zero_configure() {
            setenv("ZERO_MUSIC_ROOT", music.c_str(), 1) == 0;
 }
 
-ModuleExitReason Zero_runTrackList(DisplayContext* display) {
+ModuleExitReason Zero_runCatalog(DisplayContext* display, Zero::View view) {
     SDL_Surface* screen = DisplayHelper_getSurface(display);
     StockUI ui(screen);
     if (!screen || screen->w != Width || screen->h != Height || !ui.load(getenv("ZERO_MUSIC_RES_PATH"))) {
-        fprintf(stderr, "Could not open the MinUI Zero track list: %s\n", SDL_GetError());
+        fprintf(stderr, "Could not open the MinUI Zero catalog: %s\n", SDL_GetError());
         return MODULE_EXIT_QUIT;
     }
 
-    static std::string lastSelected;
+    static std::string lastSong;
     Zero::TrackIndex library, pending;
+    std::vector<Zero::Group> groups, pendingGroups;
+    std::vector<size_t> allSongs;
     std::atomic_bool cancelled{false}, done{false};
     std::atomic_size_t found{0};
     const std::string cache = std::string(getenv("ZERO_MUSIC_STATE_PATH")) + "/track-index-v1.sqlite";
     std::thread scanner([&] {
         pending = Zero::indexTracks(get_music_path(), cache, cancelled, found);
+        if (!cancelled.load(std::memory_order_relaxed))
+            pendingGroups = Zero::groupTracks(pending.tracks, view);
         done.store(true, std::memory_order_release);
     });
     VisibleCovers covers;
     bool indexing = true, dirty = true, failed = false;
-    size_t selected = 0, top = 0, playing = NoTrack;
+    size_t group = NoTrack, playing = NoTrack;
+    struct Cursor { size_t selected = 0, top = 0; };
+    Cursor songsCursor, groupsCursor;
     int volume = GetVolume();
     uint32_t volumeUntil = 0;
     bool volumeVisible = false;
@@ -458,11 +492,10 @@ ModuleExitReason Zero_runTrackList(DisplayContext* display) {
     std::string activePath;
     ModuleExitReason result = MODULE_EXIT_QUIT;
 
-    auto reveal = [&](size_t track) {
-        selected = track;
-        if (selected < top) top = selected;
-        if (selected >= top + Rows) top = selected - Rows + 1;
-        lastSelected = library.tracks[selected].path;
+    auto reveal = [&](Cursor& cursor, size_t row) {
+        cursor.selected = row;
+        if (row < cursor.top) cursor.top = row;
+        if (row >= cursor.top + Rows) cursor.top = row - Rows + 1;
         dirty = true;
     };
     auto find = [&](const std::string& path) {
@@ -479,8 +512,13 @@ ModuleExitReason Zero_runTrackList(DisplayContext* display) {
         Background_tick();
         if (indexing && done.load(std::memory_order_acquire)) {
             library = std::move(pending);
+            groups = std::move(pendingGroups);
+            allSongs.resize(library.tracks.size());
+            std::iota(allSongs.begin(), allSongs.end(), size_t{0});
             indexing = false;
-            if (size_t remembered = find(lastSelected); remembered != NoTrack) reveal(remembered);
+            if (view == Zero::View::Songs) {
+                if (size_t remembered = find(lastSong); remembered != NoTrack) reveal(songsCursor, remembered);
+            }
             activePath.clear();
             TestControl_setDirectScanPending(false);
             dirty = true;
@@ -489,7 +527,11 @@ ModuleExitReason Zero_runTrackList(DisplayContext* display) {
         if (global.should_quit) break;
         dirty |= global.dirty;
 
-        const size_t total = library.tracks.size();
+        bool showGroups = view != Zero::View::Songs && group == NoTrack;
+        bool albums = view == Zero::View::Albums;
+        std::span<const size_t> songs = group == NoTrack ? allSongs : groups[group].tracks;
+        Cursor& cursor = showGroups ? groupsCursor : songsCursor;
+        size_t total = showGroups ? groups.size() : songs.size();
         const char* file = Background_getActive() == BG_MUSIC && PlayerModule_isActive()
                                ? Player_getCurrentFile() : "";
         if (activePath != file) {
@@ -499,40 +541,65 @@ ModuleExitReason Zero_runTrackList(DisplayContext* display) {
         }
 
         if (!global.input_consumed) {
-            if (PAD_justPressed(BTN_B)) break;
-            if (PAD_justPressed(BTN_MENU) || PAD_justPressed(BTN_Y)) {
-                result = MODULE_EXIT_TO_MENU;
-                break;
-            }
-            if (total) {
-                auto pressed = [](int btn) { return PAD_justPressed(btn) || PAD_justRepeated(btn); };
-                if (pressed(BTN_UP)) {
-                    if (selected > 0) reveal(selected - 1);
-                    else if (PAD_justPressed(BTN_UP)) reveal(total - 1);
-                } else if (pressed(BTN_DOWN)) {
-                    if (selected + 1 < total) reveal(selected + 1);
-                    else if (PAD_justPressed(BTN_DOWN)) reveal(0);
-                } else if (pressed(BTN_LEFT)) {
-                    reveal(selected > Rows ? selected - Rows : 0);
-                } else if (pressed(BTN_RIGHT)) {
-                    reveal(std::min(selected + Rows, total - 1));
-                }
-
-                bool reopen = playing != NoTrack && PAD_justPressed(BTN_X);
-                if (reopen || PAD_justPressed(BTN_A)) {
-                    if (reopen) reveal(playing);
-                    covers.show(library.tracks, 0, 0, NoTrack);
-                    TestControl_setDirectSurface(nullptr);
-                    ModuleExitReason playback = openPlayback(display, library.tracks, selected);
-                    TestControl_setDirectSurface(screen);
-                    if (playback == MODULE_EXIT_QUIT) break;
-                    failed = playback == MODULE_EXIT_BACK;
+            if (PAD_justPressed(BTN_B)) {
+                if (group != NoTrack) {
+                    group = NoTrack;
                     dirty = true;
                     continue;
                 }
+                result = MODULE_EXIT_BACK;
+                break;
+            }
+
+            if (total) {
+                auto pressed = [](int btn) { return PAD_justPressed(btn) || PAD_justRepeated(btn); };
+                if (pressed(BTN_UP)) {
+                    if (cursor.selected > 0) reveal(cursor, cursor.selected - 1);
+                    else if (PAD_justPressed(BTN_UP)) reveal(cursor, total - 1);
+                } else if (pressed(BTN_DOWN)) {
+                    if (cursor.selected + 1 < total) reveal(cursor, cursor.selected + 1);
+                    else if (PAD_justPressed(BTN_DOWN)) reveal(cursor, 0);
+                } else if (pressed(BTN_LEFT)) {
+                    reveal(cursor, cursor.selected > Rows ? cursor.selected - Rows : 0);
+                } else if (pressed(BTN_RIGHT)) {
+                    reveal(cursor, std::min(cursor.selected + Rows, total - 1));
+                }
+                if (view == Zero::View::Songs) lastSong = library.tracks[songs[cursor.selected]].path;
+            }
+
+            bool reopen = playing != NoTrack && PAD_justPressed(BTN_X);
+            if (!reopen && total && PAD_justPressed(BTN_A) && showGroups) {
+                group = cursor.selected;
+                songsCursor = Cursor{};
+                failed = false;
+                dirty = true;
+                continue;
+            }
+            if (reopen || (total && PAD_justPressed(BTN_A) && !showGroups)) {
+                size_t track = reopen ? playing : songs[cursor.selected];
+                if (reopen && !showGroups) {
+                    auto foundRow = std::find(songs.begin(), songs.end(), playing);
+                    if (foundRow != songs.end()) reveal(cursor, size_t(foundRow - songs.begin()));
+                }
+                covers.show(library.tracks, {}, NoTrack);
+                TestControl_setDirectSurface(nullptr);
+                ModuleExitReason playback = openPlayback(display, library.tracks, songs, track);
+                TestControl_setDirectSurface(screen);
+                if (playback == MODULE_EXIT_QUIT) break;
+                failed = playback == MODULE_EXIT_BACK;
+                dirty = true;
+                continue;
             }
         }
-        if (dirty && total) covers.show(library.tracks, top, std::min(top + Rows, total), playing);
+        if (dirty) {
+            std::array<size_t, Rows> visible{};
+            size_t size = 0;
+            for (size_t row = cursor.top; row < total && row < cursor.top + Rows; ++row) {
+                if (!showGroups) visible[size++] = songs[row];
+                else if (albums) visible[size++] = groups[row].tracks.front();
+            }
+            covers.show(library.tracks, std::span(visible).first(size), playing);
+        }
 
         uint32_t now = SDL_GetTicks();
         int currentVolume = GetVolume();
@@ -551,8 +618,11 @@ ModuleExitReason Zero_runTrackList(DisplayContext* display) {
         ModuleCommon_PWR_update(&powerDirty, &showSetting);
         if (powerDirty || newArt || (indexing && currentFound != lastFound) ||
             position / 1000 != lastSecond || state != lastState || showVolume != volumeVisible) {
-            ui.draw(library, selected, top, playing, covers, indexing, currentFound, failed,
-                    showVolume, volume, state, position, Player_getDuration());
+            const char* title = group != NoTrack ? groups[group].name.c_str()
+                               : view == Zero::View::Songs ? "Songs" : albums ? "Albums" : "Artists";
+            ui.draw(library, songs, showGroups ? &groups : nullptr, albums, title, cursor.selected,
+                    cursor.top, playing, covers, indexing, currentFound, failed, showVolume,
+                    volume, state, position, Player_getDuration());
             ModuleCommon_markSurfaceDrawn();
             dirty = false;
             lastFound = currentFound;

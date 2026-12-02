@@ -4,11 +4,16 @@ bool MenuRows_isPlayItem(MenuSelection selection) {
     return selection == MENU_RESUME || selection == MENU_NOW_PLAYING;
 }
 
-MenuRows MenuRows_build(MenuSelection playing_item) {
+static MenuRows build(MenuSelection playing_item, bool catalog) {
     MenuRows rows;
     rows.playing_item = MenuRows_isPlayItem(playing_item) ? playing_item : MENU_NONE;
     rows.count = 0;
 
+    if (catalog) {
+        rows.selection[rows.count++] = MENU_SONGS;
+        rows.selection[rows.count++] = MENU_ALBUMS;
+        rows.selection[rows.count++] = MENU_ARTISTS;
+    }
     if (rows.playing_item != MENU_NONE) {
         rows.selection[rows.count++] = rows.playing_item;
     }
@@ -18,6 +23,14 @@ MenuRows MenuRows_build(MenuSelection playing_item) {
     rows.selection[rows.count++] = MENU_SETTINGS;
 
     return rows;
+}
+
+MenuRows MenuRows_build(MenuSelection playing_item) {
+    return build(playing_item, false);
+}
+
+MenuRows MenuRows_buildCatalog(MenuSelection playing_item) {
+    return build(playing_item, true);
 }
 
 MenuSelection MenuRows_selectionAt(const MenuRows* rows, int row) {
@@ -37,8 +50,7 @@ int MenuRows_getPlayingItemRow(const MenuRows* rows) {
     return MenuRows_rowOf(rows, rows->playing_item);
 }
 
-// playing_item needs no compare of its own: when present it is selection[0],
-// and when only one map has it the counts already differ.
+// When present, the playback item is already in selection.
 bool MenuRows_equal(const MenuRows* a, const MenuRows* b) {
     if (a->count != b->count) return false;
     for (int i = 0; i < a->count; i++) {

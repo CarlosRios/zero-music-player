@@ -11,7 +11,7 @@ extern "C" {
 #include "menu_rows.h"
 
 // Run the main menu. Returns the row the user chose, or MENU_QUIT.
-MenuSelection MenuModule_run(DisplayContext* display, bool track_list_home);
+MenuSelection MenuModule_run(DisplayContext* display, bool show_catalog);
 
 #ifdef __cplusplus
 }

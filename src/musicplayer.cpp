@@ -85,7 +85,7 @@ static void print_usage(const char* program) {
         "                               as in fd:3,fd:3. The form\n"
         "                               --test-control=<in> is also accepted.\n");
 #endif
-    printf("  --minui-zero                 Open the MinUI Zero H700 track list.\n");
+    printf("  --minui-zero                 Use the MinUI Zero H700 theme and music catalog.\n");
     printf("  -h, --help                   Give this text and stop.\n");
 #ifdef TEST_CONTROL
     printf(
@@ -107,7 +107,6 @@ int main(int argc, char* argv[]) {
     Debug_init();
 
     bool minuiZero = false;
-    bool showTracks = false;
 
     // Read the options before anything else, so --help gives its text without a
     // display, and an option that is not correct stops the app at once.
@@ -233,19 +232,9 @@ int main(int argc, char* argv[]) {
     Downloader_init();
 
     // Main application loop
-    showTracks = minuiZero;
     while (!quit && !ModuleCommon_stopSignalled()) {
         Toast_screenChanged();
-        if (showTracks) {
-            if (Zero_runTrackList(display) == MODULE_EXIT_QUIT) break;
-            showTracks = false;
-            continue;
-        }
         MenuSelection selection = MenuModule_run(display, minuiZero);
-        if (selection == MENU_TRACKS) {
-            showTracks = true;
-            continue;
-        }
 
         if (selection == MENU_QUIT) {
             quit = true;
@@ -257,6 +246,15 @@ int main(int argc, char* argv[]) {
         ModuleExitReason reason = MODULE_EXIT_TO_MENU;
 
         switch (selection) {
+            case MENU_SONGS:
+                reason = Zero_runCatalog(display, Zero::View::Songs);
+                break;
+            case MENU_ALBUMS:
+                reason = Zero_runCatalog(display, Zero::View::Albums);
+                break;
+            case MENU_ARTISTS:
+                reason = Zero_runCatalog(display, Zero::View::Artists);
+                break;
             case MENU_NOW_PLAYING:
                 switch (Background_getActive()) {
                     case BG_MUSIC:
@@ -293,7 +291,6 @@ int main(int argc, char* argv[]) {
                 reason = SettingsModule_run(display);
                 break;
 
-            case MENU_TRACKS:
             case MENU_NONE:
             case MENU_QUIT:
                 break;

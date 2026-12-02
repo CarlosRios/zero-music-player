@@ -5,8 +5,10 @@
 #include <cstdio>
 #include <cstring>
 #include <dirent.h>
+#include <unordered_map>
 #include <sqlite3.h>
 #include <sys/stat.h>
+#include <string_view>
 #include <utility>
 
 namespace Zero {
@@ -184,6 +186,83 @@ TrackIndex indexTracks(const std::string& music, const std::string& cachePath,
                 result.tracks.size(), cached, result.incomplete ? ", some folders could not be read" : "");
     }
     return result;
+}
+
+// Keep conventional disc subfolders together without conflating albums
+// with the same title in different parts of the library.
+static std::string albumFolder(const std::string& path) {
+    const size_t slash = path.rfind('/');
+    if (slash == std::string::npos) return {};
+    auto folder = path.substr(0, slash);
+    const size_t parent = folder.rfind('/');
+    if (parent == std::string::npos) return folder;
+    std::string leaf = folder.substr(parent + 1);
+    for (char& c : leaf) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    for (std::string_view prefix : {"cd", "disc", "disk"}) {
+        if (!leaf.starts_with(prefix)) continue;
+        size_t first = leaf.find_first_not_of(" _-", prefix.size());
+        if (first != std::string::npos && leaf.find_first_not_of("0123456789", first) == std::string::npos)
+            return folder.substr(0, parent);
+    }
+    return folder;
+}
+
+std::vector<Group> groupTracks(const std::vector<Track>& tracks, View view) {
+    std::vector<Group> groups;
+    if (view == View::Songs) return groups;
+
+    bool albums = view == View::Albums;
+    // A common album name is not an identifier by itself. Its folder keeps
+    // unrelated recordings apart and lets multi-artist albums stay together.
+    std::unordered_map<std::string, size_t> byKey;
+    for (size_t i = 0; i < tracks.size(); ++i) {
+        const Track& track = tracks[i];
+        const char* name = albums ? track.info.album : track.info.artist;
+        std::string folder = albums ? albumFolder(track.path) : std::string{};
+        std::string key;
+        // An empty tag is not the same thing as a tag literally named “Unknown”.
+        for (unsigned char letter : std::string(name)) {
+            key += letter >= 'A' && letter <= 'Z' ? char(letter + 'a' - 'A') : char(letter);
+        }
+        if (albums) { key += '\0'; key += folder; }
+
+        auto [entry, inserted] = byKey.emplace(std::move(key), groups.size());
+        if (inserted) {
+            Group group;
+            group.name = *name ? name : (albums ? "Unknown Album" : "Unknown Artist");
+            if (albums && !*name && !folder.empty()) {
+                size_t slash = folder.rfind('/');
+                group.name = folder.substr(slash == std::string::npos ? 0 : slash + 1);
+                if (group.name == "Music" || group.name.empty()) group.name = "Unknown Album";
+            }
+            if (albums) group.artist = track.info.artist;
+            groups.push_back(std::move(group));
+        }
+        Group& group = groups[entry->second];
+        if (albums && !inserted && track.info.artist[0]) {
+            if (group.artist.empty()) group.artist = track.info.artist;
+            else if (compareTitle(group.artist.c_str(), track.info.artist) != 0)
+                group.artist = "Various Artists";
+        }
+        group.tracks.push_back(i);
+    }
+
+    if (albums) {
+        for (auto& group : groups) {
+            std::sort(group.tracks.begin(), group.tracks.end(), [&](size_t a, size_t b) {
+                int cmp = compareTitle(tracks[a].path.c_str(), tracks[b].path.c_str());
+                return cmp ? cmp < 0 : tracks[a].path < tracks[b].path;
+            });
+        }
+    }
+    std::sort(groups.begin(), groups.end(), [&](const Group& a, const Group& b) {
+        int name = compareTitle(a.name.c_str(), b.name.c_str());
+        if (name) return name < 0;
+        int artist = compareTitle(a.artist.c_str(), b.artist.c_str());
+        if (artist) return artist < 0;
+        return tracks[a.tracks.front()].path < tracks[b.tracks.front()].path;
+    });
+    return groups;
 }
 
 }  // namespace Zero

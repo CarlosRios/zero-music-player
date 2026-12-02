@@ -1,4 +1,3 @@
-#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -19,6 +18,9 @@ static const char* menu_label(MenuSelection selection) {
     switch (selection) {
         case MENU_RESUME:      return "Resume";
         case MENU_NOW_PLAYING: return "Now Playing";
+        case MENU_SONGS:       return "Songs";
+        case MENU_ALBUMS:      return "Albums";
+        case MENU_ARTISTS:     return "Artists";
         case MENU_LIBRARY:     return "Library";
         case MENU_RADIO:       return "Online Radio";
         case MENU_PODCAST:     return "Podcasts";
@@ -105,7 +107,7 @@ void render_menu(SDL_Surface* screen, int show_setting, int menu_selected,
         .title = "Music Player",
         .items = items,
         .item_count = rows->count,
-        .btn_b_label = getenv("ZERO_MUSIC_RES_PATH") ? "TRACKS" : "EXIT",
+        .btn_b_label = "EXIT",
         .get_label = main_menu_get_label,
         .render_badge = NULL,
         .get_icon = NULL,

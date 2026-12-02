@@ -15,11 +15,10 @@ extern "C" {
 
 // A menu row, or the outcome of running the menu. Returned by MenuModule_run().
 typedef enum {
-    MENU_TRACKS      = -2,  // Back to the MinUI Zero track-list home
     MENU_NONE        = -1,  // no such row; never an outcome
 
     // Resume and Now Playing are the same row in two states: at most one is on
-    // screen, and only the first row is ever either of them.
+    // screen.
     MENU_RESUME      = 0,
     MENU_NOW_PLAYING = 1,
 
@@ -27,13 +26,15 @@ typedef enum {
     MENU_RADIO       = 3,
     MENU_PODCAST     = 4,
     MENU_SETTINGS    = 5,
+    MENU_SONGS       = 6,
+    MENU_ALBUMS      = 7,
+    MENU_ARTISTS     = 8,
 
     MENU_QUIT        = 100  // exit the application
 } MenuSelection;
 
-// Upper bound on visible rows. 5 today (first item + four fixed); the extra
-// slot is headroom for a conditional row without resizing every caller.
-#define MENU_ROWS_MAX 6
+// Three catalog items, one optional playback item and the four original sections.
+#define MENU_ROWS_MAX 8
 
 typedef struct {
     MenuSelection playing_item;             // MENU_RESUME, MENU_NOW_PLAYING or MENU_NONE
@@ -45,6 +46,7 @@ typedef struct {
 // `playing_item` is the state of the playback row: MENU_RESUME,
 // MENU_NOW_PLAYING, or MENU_NONE to leave it off the menu.
 MenuRows MenuRows_build(MenuSelection playing_item);
+MenuRows MenuRows_buildCatalog(MenuSelection playing_item);
 
 // Row index -> selection. MENU_NONE for an out-of-range row.
 MenuSelection MenuRows_selectionAt(const MenuRows* rows, int row);

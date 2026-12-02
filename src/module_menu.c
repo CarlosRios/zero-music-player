@@ -30,8 +30,7 @@ static ToastToken exit_prompt = TOAST_TOKEN_NONE;
 #define EXIT_TOAST_DELAY_MS 100
 
 // The item the cursor was on when the menu was last left. MENU_NONE on the
-// first visit, thus the cursor takes row 0: Resume or Now Playing where one
-// exists, and Library otherwise.
+// first visit, thus the cursor takes row 0.
 static MenuSelection last_selection = MENU_NONE;
 
 
@@ -42,7 +41,7 @@ static MenuSelection menu_playing_item(void) {
     return MENU_NONE;
 }
 
-MenuSelection MenuModule_run(DisplayContext* display, bool track_list_home) {
+MenuSelection MenuModule_run(DisplayContext* display, bool show_catalog) {
     ListNav nav = {
         .selected = 0,
         .scroll = 0,
@@ -72,7 +71,8 @@ MenuSelection MenuModule_run(DisplayContext* display, bool track_list_home) {
             ModuleCommon_setAutosleepDisabled(true);
         }
 
-        MenuRows rows = MenuRows_build(menu_playing_item());
+        MenuSelection playing = menu_playing_item();
+        MenuRows rows = show_catalog ? MenuRows_buildCatalog(playing) : MenuRows_build(playing);
 
         // The playback row appears and disappears on its own, so the map can
         // change on a frame with no input and no cursor move - which repaints
@@ -132,10 +132,6 @@ MenuSelection MenuModule_run(DisplayContext* display, bool track_list_home) {
                 last_selection = MenuRows_selectionAt(&rows, 0);
                 dirty = 1;
             }
-        }
-        else if (track_list_home && (PAD_justPressed(BTN_B) || PAD_justPressed(BTN_MENU))) {
-            UiLayer_clear(UI_LAYER_ANIMATION);
-            return MENU_TRACKS;
         }
         else if (PAD_justPressed(BTN_B)) {
             if (Toast_isShowing(exit_prompt)) {
